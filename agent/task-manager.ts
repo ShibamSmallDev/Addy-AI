@@ -44,7 +44,8 @@ export interface AgentProgress {
 
 export type ToolExec = (
   tool: string,
-  args: Record<string, unknown>
+  args: Record<string, unknown>,
+  signal?: AbortSignal
 ) => Promise<ToolExecutionResult>
 
 export type LoopEvent = { type: string; data?: any; spokenCue?: string }
@@ -95,11 +96,12 @@ export class AgentTaskManager {
 
     // Abort-aware executor: once an abort is requested, no NEW desktop action is
     // launched (in-flight calls finish; the loop halts at the next safe point).
-    const wrapped: ToolExec = async (tool, args) => {
+    const wrapped: ToolExec = async (tool, args, signal) => {
       if (rec.abortRequested) return { success: false, error: 'Task aborted' }
+      if (signal?.aborted) return { success: false, error: 'Task aborted' }
       const loop = this.loops.get(taskId)
       if (loop?.isAborted()) return { success: false, error: 'Task aborted' }
-      return this.exec(tool, args)
+      return this.exec(tool, args, signal)
     }
 
     const loop = this.loopFactory(trimmed, (e) => this.handleEvent(rec, e), wrapped)
@@ -107,6 +109,12 @@ export class AgentTaskManager {
 
     // Background: never blocks the caller (chat/voice turn returns immediately).
     void (async () => {
+      if (rec.abortRequested) {
+        rec.status = 'aborted'
+        rec.finishedAt = Date.now()
+        this.emit(rec, { event: 'failed', error: 'Aborted before start', spokenCue: 'Task aborted before it started.' })
+        return
+      }
       rec.status = 'running'
       rec.startedAt = Date.now()
       try {
@@ -146,24 +154,43 @@ export class AgentTaskManager {
   private handleEvent(rec: AgentTaskRecord, event: LoopEvent): void {
     const { type, data } = event
 
+    const alreadyTerminal =
+      rec.status === 'completed' || rec.status === 'failed' || rec.status === 'aborted'
+
     if (type === 'plan' && Array.isArray(data?.steps)) {
-      rec.stepsTotal = data.steps.length
+      if (!alreadyTerminal) rec.stepsTotal = data.steps.length
     }
     if (type === 'step-done') {
-      rec.stepsDone++
+      if (!alreadyTerminal) rec.stepsDone++
     }
 
     let summary: string | undefined
     let error: string | undefined
 
     if (type === 'completed') {
-      rec.status = 'completed'
-      rec.summary = data?.summary || rec.summary || data?.spokenAnnouncement
-      rec.finishedAt = Date.now()
-      summary = rec.summary
+      if (alreadyTerminal) {
+        // terminal immutable: a late success cannot overwrite an aborted/failed state
+        return
+      }
+      if (rec.abortRequested) {
+        rec.status = 'aborted'
+        rec.error = 'Task aborted'
+        rec.finishedAt = Date.now()
+        error = rec.error
+      } else {
+        rec.status = 'completed'
+        rec.summary = data?.summary || rec.summary || data?.spokenAnnouncement
+        rec.finishedAt = Date.now()
+        summary = rec.summary
+      }
     } else if (type === 'failed') {
-      rec.status = rec.abortRequested ? 'aborted' : 'failed'
-      rec.error = data?.error || 'Task failed'
+      if (alreadyTerminal) return
+      if (rec.abortRequested) {
+        rec.status = 'aborted'
+      } else {
+        rec.status = 'failed'
+      }
+      rec.error = data?.error || (rec.status === 'aborted' ? 'Task aborted' : 'Task failed')
       rec.finishedAt = Date.now()
       error = rec.error
     }

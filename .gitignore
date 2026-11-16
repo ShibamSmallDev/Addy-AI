@@ -35,3 +35,6 @@ identity.json
 proactive_alerts.json
 proactive_config.json
 *.blend1
+
+# Autopilot runtime state (not source)
+.autopilot/

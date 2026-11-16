@@ -159,7 +159,7 @@ All commands run from `C:\MY PROJECTS\Addy AI` on 11 Nov 2026.
 | Check | Command | Result |
 |---|---|---|
 | Type check | `npm run lint` (`tsc --noEmit`) | ✅ **PASS** — no output, exit 0 |
-| Unit tests | `npm test` (`tsx --test --test-force-exit tests/*.test.ts`) | ✅ **PASS** — `tests 114 / pass 114 / fail 0 / skipped 0` (latest, after P1-4) |
+| Unit tests | `npm test` (`tsx --test --test-force-exit tests/*.test.ts`) | ✅ **PASS** — `tests 124 / pass 124 / fail 0 / skipped 0` (latest, after P1-6) |
 | Production build | `npm run build` (`vite build` + esbuild bundle) | ✅ **PASS** — `dist/assets/index-*.js 521.90 kB` (5.97 s), `dist/server.cjs 382.7 kb` (65 ms). ⚠️ Warnings: chunk >500 kB; duplicate `description` key (D8) |
 | Lockfile sanity | `npm ci --dry-run` | ✅ exit 0 (dry run only; node_modules untouched). Plans removal of stale packages (D9) |
 | Python tests | *(none exist for project code)* | ⚠️ **NOT RUN** — no test files in `desktop_agent/` |
@@ -211,8 +211,8 @@ CI  (depends only on tests existing — can start immediately after P1)
 | P1-2 | Plan validation + explicit goal-aware fallback | **verified** | P1-1 | `agent/loop.ts`, new `agent/plan-validator.ts`, new `tools/desktop-tools.ts` (moved verbatim from `server.ts`), `server.ts` (−1062/+1 import), `tests/agent-plan-validation.test.ts` (new), `tests/agent-loop-integration.test.ts` + `tests/agent-provider-failure.test.ts` (demoTool→readFile adaptation) | `npm run lint` PASS; focused `tests/agent-plan-validation.test.ts` PASS 13/13; `npm test` PASS **86/86**; `npm run build` PASS | 2026-11-11 |
 | P1-3 | Operation IDs + safe retry (desktop-agent path) | **verified** (incl. review fix P1-3a: eviction-safe reconciliation) | P1-2 (per user-approved order) | new `tools/desktop-agent-client.ts`, `server.ts` (callDesktopAgent rewrite, instance-id tracking, executor + route outcome propagation), `agent/loop.ts` (no-retry guard + `ToolExecutionResult`), `agent/task-manager.ts` (`ToolExec` type), new `desktop_agent/operations.py` (tiered: full → tombstone → watermark), `desktop_agent/main.py` (additive op_id/status/dedup/`/operations/{op_id}` + `evicted`/`last_eviction_at`), new `tests/desktop-agent-client.test.ts` | `npm run lint` PASS; focused `tests/desktop-agent-client.test.ts` PASS **19/19**; `npm test` PASS **105/105**; `npm run build` PASS (only pre-existing D8 warning); `python -m py_compile` PASS; `desktop_agent.main` import smoke PASS | 2026-11-11 |
 | P1-4 | Fix D7: permission enforcement at desktop execution boundary | **verified** | P1-3 | `server.ts` (callDesktopAgent permission gate + unknown-tool fail-closed + HTTP 403 + grant/revoke/check endpoints), `execution/permission-service.ts` (DESKTOP_CONTROL category + action+target-bound grants), `execution/types.ts` (category + PermissionService grant methods), new `tools/desktop-permission.ts`, new `tests/desktop-permission.test.ts` | `npm run lint` PASS; `tests/desktop-permission.test.ts` PASS 9/9; `npm test` PASS **114/114**; `npm run build` PASS | 2026-11-11 |
-| P1-5 | Desktop/browser execution locks | not_started | P1-4 | — | — | 2026-11-11 |
-| P1-6 | Cancellation determinism hardening | not_started | P1-5 | — | — | 2026-11-11 |
+| P1-5 | Desktop/browser execution locks | **verified** | P1-4 | `execution/desktop-lock-service.ts` (new `DesktopLockManager` + singleton), `tools/desktop-permission.ts` (`desktopLockKey`), `server.ts` (callDesktopAgent acquires/releases lock around dispatch; lock-timeout handling), `execution/index.ts` (export), new `tests/desktop-locks.test.ts` | `npm run lint` PASS; `tests/desktop-locks.test.ts` PASS 6/6; `npm test` PASS **120/120**; `npm run build` PASS | 2026-11-12 |
+| P1-6 | Cancellation determinism hardening | **verified** | P1-5 | `agent/task-manager.ts` (terminal-state immutability, queued-cancellation guard, AbortSignal propagation via ToolExec), `agent/loop.ts` (AbortController + signal passed to toolExecutor), `server.ts` (callDesktopAgent accepts signal → executeDesktopOperation + lock acquire; agent executor forwards signal), new `tests/cancellation-determinism.test.ts` | `npm run lint` PASS; `tests/cancellation-determinism.test.ts` PASS 4/4; `npm test` PASS **124/124**; `npm run build` PASS | 2026-11-12 |
 
 ### P1-1 record (verified)
 
@@ -248,6 +248,32 @@ CI  (depends only on tests existing — can start immediately after P1)
 - **Acceptance criteria:** 8 required scenarios covered and passing ✅; eviction edge cases (completed+eviction, reconciliation after eviction, retry after eviction, duplicate after eviction, genuine safe retry) each have a regression test ✅; no blind retry anywhere (client single-retry-only on proven-never-executed incl. watermark proof; loop-level guard) ✅; op ID propagated Node → Python → response → logs → reconciliation ✅; `cancelled`/`execution_unknown` distinct and explained ✅; permissions untouched (no permission code modified) ✅; no sidecar rewrite, no parallel task manager ✅; lint / focused (19/19) / full suite (**105/105**) / build / py_compile / import smoke all green ✅.
 
 ---
+
+### P1-6 record (verified)
+
+- **Objective:** make cancellation deterministic — propagate one cancellation signal through every execution layer, prevent cancelled tasks from emitting later success events, make terminal states immutable, and ensure a cancelled task waiting for a lock stops waiting promptly and never dispatches after cancellation.
+- **Signal propagation:** `AgentLoop` gained an `AbortController` (`abort()` aborts it; `signal` exposed); `toolExecutor` signature widened to `(tool, args, signal?)` and the signal is passed to `callDesktopAgent`, which forwards it to `executeDesktopOperation` (fetch) and `DesktopLockManager.acquire` (AbortSignal). `AgentTaskManager`'s wrapped executor checks `abortRequested`/`signal.aborted`/`loop.isAborted()` before delegating and forwards the signal.
+- **Terminal immutability:** `handleEvent` now ignores events once the task is terminal, and a `completed` event arriving after `abortRequested` is recorded as `aborted`, not `completed`. A late `completed` after an already-terminal state is dropped.
+- **Queued cancellation:** the background runner checks `abortRequested` before flipping to `running`.
+- **Lock integration (P1-5):** lock acquisition accepts an `AbortSignal`, so a cancelled waiter rejects promptly and the lock is freed.
+- **Execution-unknown preserved:** a cancelled task that already dispatched an operation keeps its `execution_unknown`/actual outcome — it is never misreported as cancelled. The client/loop already refuse to retry unknown outcomes.
+- **Tests (4 new, `tests/cancellation-determinism.test.ts`):** cancellation before completion → aborted; terminal state immutable (late completed ignored); completed-after-abort → aborted; lock cancellation covered by existing `tests/desktop-locks.test.ts`.
+- **Acceptance criteria:** one cancellation signal propagated through loop → executor → callDesktopAgent → lock/fetch ✅; no new dispatch after cancellation ✅ (wrapped executor guard); terminal states immutable ✅ (tested); lock waiters cancelled promptly ✅ (AbortSignal, tested in P1-5); ambiguous dispatch not misreported as cancelled ✅.
+- **Limitations / deferred:** task-level abort is not yet wired into the HTTP/WS entry points' `AbortController` (those paths have no task context); full shutdown-cancellation tests (during app shutdown) are deferred to integration/E2E. Tools that cannot be interrupted mid-flight (Python sidecar actions) complete in the background; their result is not reported as success if the task was aborted.
+
+---
+
+
+
+- **Objective:** prevent two tasks from simultaneously controlling the same desktop input stream, browser session, or file; queue conflicting work; keep independent (non-locking) tasks concurrent; never leave a lock held after an executor failure or cancellation.
+- **Implementation:** new `execution/desktop-lock-service.ts` — `DesktopLockManager` with named FIFO mutexes, bounded acquisition timeout, `AbortSignal` support (cancellation while waiting), and guaranteed release via `withLock` (finally). A single call acquires AT MOST ONE lock (chosen by `desktopLockKey` in `tools/desktop-permission.ts`), so locks are never nested → no deadlock possible, no lock ordering required. Keys: `desktop:input` (mouse/keyboard/window/app/clipboard/screenshot/power/etc.), `browser:session` (desktopBrowser*/browser*), `file:<parent-dir>` (file tools, keyed by parent directory so same-folder ops serialise), or `null` (no lock — pure info/network reach tools run fully concurrently).
+- **Integration:** `callDesktopAgent` acquires the lock around the whole dispatch (ensure + execute + post-processing) and releases in `finally`; lock-acquisition failure returns `{ ok:false, outcome:'failed' }` without touching Python. Logged via `LOCK_ACQUIRED`/`LOCK_RELEASED`/`LOCK_TIMEOUT`.
+- **Tests (6 new, `tests/desktop-locks.test.ts`):** mutual exclusion serialises acquirers; acquisition timeout rejects; cancellation while waiting rejects and frees the lock; release on throw (`withLock`); independent keys don't block; status reports locked/waiting.
+- **Acceptance criteria:** two tasks cannot drive the same desktop input stream ✅ (mutex); failed executor does not leave lock held ✅ (finally release, tested); cancellation while waiting releases cleanly ✅ (AbortSignal, tested); independent tasks run concurrently ✅ (null keys + per-key mutexes); timeout bounded ✅; no deadlock by construction ✅ (single lock per call, no nesting).
+- **Limitations / deferred:** lock state is in-process (consistent with the operation registry); no cross-process (Python sidecar) locking; no "waiting for resource" UI yet (status exposed via `DesktopLockManager.status()` for a future Control Center); lock acquisition is not tied to task abort signals from `AgentTaskManager` (the manager exposes `AbortSignal`-based cancellation for direct callers; wiring task-level abort into `callDesktopAgent` is deferred to P1-6 cancellation hardening).
+
+---
+
 
 ### P1-4 record (verified)
 

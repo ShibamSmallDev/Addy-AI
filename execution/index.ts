@@ -3,6 +3,7 @@ export * from './opencode-config';
 export * from './opencode-process';
 export * from './opencode-adapter';
 export * from './permission-service';
+export * from './desktop-lock-service';
 export * from './execution-service';
 export * from './mcp-service';
 export * from './code-intelligence-service';

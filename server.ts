@@ -79,7 +79,8 @@ import {
 } from "./execution";
 import { DESKTOP_TOOLS, REACH_TOOLS, REACH_FUNCTION_DECLARATIONS, DESKTOP_FUNCTION_DECLARATIONS } from "./tools/desktop-tools";
 import { executeDesktopOperation, newOpId, type ExecutionOutcome } from "./tools/desktop-agent-client";
-import { desktopPermissionFor } from "./tools/desktop-permission";
+import { desktopPermissionFor, desktopLockKey } from "./tools/desktop-permission";
+import { desktopLockManager } from "./execution/desktop-lock-service";
 dotenv.config();
 
 // ---------------------------------------------------------------------------
@@ -333,7 +334,8 @@ async function ensureDesktopAgent(): Promise<void> {
  */
 async function callDesktopAgent(
   tool: string,
-  args: Record<string, unknown>
+  args: Record<string, unknown>,
+  signal?: AbortSignal
 ): Promise<{
   ok: boolean;
   result?: unknown;
@@ -377,68 +379,99 @@ async function callDesktopAgent(
       return { ok: false, error: `Permission required: ${decision.reason || perm.category}`, outcome: "failed", opId };
     }
 
-    // Lazy ensure: if we haven't verified the agent, try (re)starting it once.
-    if (!desktopAgentVerified) {
-      await ensureDesktopAgent();
-    }
-    logCommand(`EXECUTE op=${opId} tool=${tool} args=${JSON.stringify(args)}`);
+    const lockKey = desktopLockKey(tool, args);
 
-    const out = await executeDesktopOperation(tool, args, {
-      baseUrl: DESKTOP_AGENT_URL,
-      timeoutMs: DESKTOP_AGENT_TIMEOUT,
-      opId,
-      cachedInstanceId: () => desktopAgentInstanceId,
-      onInstanceId: (id) => {
-        if (id) desktopAgentInstanceId = id;
-      },
-      probeInstanceId: fetchDesktopAgentInstanceId,
-      onBeforeRetry: async () => {
-        // Called ONLY when the client proved the operation never executed.
-        // Re-verify (respawn if dead) before the single safe re-dispatch.
-        desktopAgentVerified = false;
+    const runDispatch = async (): Promise<{
+      ok: boolean;
+      result?: unknown;
+      error?: string;
+      outcome?: ExecutionOutcome;
+      opId?: string;
+      deduplicated?: boolean;
+    }> => {
+      // Lazy ensure: if we haven't verified the agent, try (re)starting it once.
+      if (!desktopAgentVerified) {
         await ensureDesktopAgent();
-        return desktopAgentVerified;
-      },
-      log: (m) => {
-        // Dispatch + successful-outcome lines belong in the command log; the
-        // rest (reconciliation, retries, failures) are errors/warnings.
-        const sink =
-          m.startsWith("DISPATCH") || m.includes("outcome=completed") ? logCommand : logError;
-        sink(`AGENT_OP ${m}`);
-      },
-    });
+      }
+      logCommand(`EXECUTE op=${opId} tool=${tool} args=${JSON.stringify(args)}`);
 
-    if (out.outcome === "completed") {
-      logCommand(
-        `RESULT op=${out.opId} tool=${tool} outcome=completed${out.deduplicated ? " deduplicated" : ""}`
-      );
-    } else {
-      logError(`AGENT_${out.outcome.toUpperCase()} op=${out.opId} tool=${tool}: ${out.error || ""}`);
-      // Never mark the agent stale after an ambiguous outcome while it still
-      // answers health checks — respawning it would destroy in-flight state.
-      if (out.retryable || out.agentReachable === false) {
-        desktopAgentVerified = false;
+      const out = await executeDesktopOperation(tool, args, {
+        baseUrl: DESKTOP_AGENT_URL,
+        timeoutMs: DESKTOP_AGENT_TIMEOUT,
+        signal,
+        opId,
+        cachedInstanceId: () => desktopAgentInstanceId,
+        onInstanceId: (id) => {
+          if (id) desktopAgentInstanceId = id;
+        },
+        probeInstanceId: fetchDesktopAgentInstanceId,
+        onBeforeRetry: async () => {
+          // Called ONLY when the client proved the operation never executed.
+          // Re-verify (respawn if dead) before the single safe re-dispatch.
+          desktopAgentVerified = false;
+          await ensureDesktopAgent();
+          return desktopAgentVerified;
+        },
+        log: (m) => {
+          // Dispatch + successful-outcome lines belong in the command log; the
+          // rest (reconciliation, retries, failures) are errors/warnings.
+          const sink =
+            m.startsWith("DISPATCH") || m.includes("outcome=completed") ? logCommand : logError;
+          sink(`AGENT_OP ${m}`);
+        },
+      });
+
+      if (out.outcome === "completed") {
+        logCommand(
+          `RESULT op=${out.opId} tool=${tool} outcome=completed${out.deduplicated ? " deduplicated" : ""}`
+        );
+      } else {
+        logError(`AGENT_${out.outcome.toUpperCase()} op=${out.opId} tool=${tool}: ${out.error || ""}`);
+        // Never mark the agent stale after an ambiguous outcome while it still
+        // answers health checks — respawning it would destroy in-flight state.
+        if (out.retryable || out.agentReachable === false) {
+          desktopAgentVerified = false;
+        }
+      }
+
+      // Content pre-filtering: for readFile, trim large results using local model
+      if (out.ok && tool === "readFile" && typeof out.result === "string" && out.result.length > 3000) {
+        const query = (args.query as string) || (args.path as string) || "";
+        try {
+          const { filterContentForCloud } = await import("./lib/contentFilter");
+          const filtered = await filterContentForCloud(out.result, query);
+          if (filtered) out.result = filtered;
+        } catch { /* best-effort */ }
+      }
+
+      return {
+        ok: out.ok,
+        result: out.result,
+        error: out.error,
+        outcome: out.outcome,
+        opId: out.opId,
+        deduplicated: out.deduplicated,
+      };
+    };
+
+    if (lockKey) {
+      let release: (() => void) | null = null;
+      try {
+        release = await desktopLockManager.acquire(lockKey, { timeoutMs: DESKTOP_AGENT_TIMEOUT, signal });
+        logCommand(`LOCK_ACQUIRED op=${opId} tool=${tool} key=${lockKey}`);
+        try {
+          return await runDispatch();
+        } finally {
+          release();
+          logCommand(`LOCK_RELEASED op=${opId} tool=${tool} key=${lockKey}`);
+        }
+      } catch (lockErr: any) {
+        logError(`LOCK_TIMEOUT op=${opId} tool=${tool} key=${lockKey}: ${lockErr?.message || lockErr}`);
+        return { ok: false, error: `Lock acquisition failed: ${lockErr?.message || lockErr}`, outcome: "failed", opId };
       }
     }
 
-    // Content pre-filtering: for readFile, trim large results using local model
-    if (out.ok && tool === "readFile" && typeof out.result === "string" && out.result.length > 3000) {
-      const query = (args.query as string) || (args.path as string) || "";
-      try {
-        const { filterContentForCloud } = await import("./lib/contentFilter");
-        const filtered = await filterContentForCloud(out.result, query);
-        if (filtered) out.result = filtered;
-      } catch { /* best-effort */ }
-    }
-
-    return {
-      ok: out.ok,
-      result: out.result,
-      error: out.error,
-      outcome: out.outcome,
-      opId: out.opId,
-      deduplicated: out.deduplicated,
-    };
+    return await runDispatch();
   } catch (err: any) {
     // The client is not expected to throw; if it ever does, the execution
     // status is genuinely unknown — never claim a definite failure.
@@ -585,8 +618,8 @@ async function startServer() {
   // execution — routes tools through callDesktopAgent, which now enforces
   // DefaultPermissionService at the desktop execution boundary (P1-4).
   const agentTaskManager = new AgentTaskManager(
-    async (tool, args) => {
-      const result = await callDesktopAgent(tool, args);
+    async (tool, args, signal) => {
+      const result = await callDesktopAgent(tool, args, signal);
       // P1-3: propagate the explicit outcome + operation ID so the loop can
       // refuse to re-run operations whose execution status is unknown.
       return result.ok

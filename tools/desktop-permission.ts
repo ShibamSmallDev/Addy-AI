@@ -1,16 +1,6 @@
-/**
- * P1-4: Permission mapping for desktop-agent tools.
- *
- * Central place that turns a desktop tool name + args into a
- * `PermissionRequest` (category + resource) so the existing
- * `DefaultPermissionService` can authorize it at the execution boundary.
- *
- * Every desktop tool goes through `callDesktopAgent`, which calls
- * `checkDesktopPermission` BEFORE touching the Python sidecar. Unknown tools
- * fail closed (no category => denied).
- */
 import path from 'path';
 import type { PermissionCategory } from '../execution/types';
+import { DESKTOP_TOOLS } from '../tools/desktop-tools';
 
 export interface DesktopPermission {
   category: PermissionCategory;
@@ -28,8 +18,6 @@ const FILE_WRITE_TOOLS = new Set([
 const FILE_DELETE_TOOLS = new Set(['deleteFile']);
 
 const TERMINAL_TOOLS = new Set(['runPythonScript']);
-
-import { DESKTOP_TOOLS } from '../tools/desktop-tools';
 
 export function desktopPermissionFor(tool: string, args: Record<string, unknown> = {}): DesktopPermission | null {
   if (!DESKTOP_TOOLS.has(tool)) return null;
@@ -55,3 +43,41 @@ export function desktopPermissionFor(tool: string, args: Record<string, unknown>
   return { category: 'DESKTOP_CONTROL', resource: tool, operation: tool };
 }
 
+// P1-5: lock key assignment. A single call acquires at most one lock.
+const DESKTOP_INPUT_TOOLS = new Set([
+  'mouseMove','mouseMoveRelative','mouseGetPosition','mouseClick','mouseRightClick','mouseDoubleClick',
+  'mouseDown','mouseUp','mouseScroll','mouseDrag',
+  'typeText','pressKey','pressKeyCombination','injectText','injectTextAndSubmit','keyboardMacro','holdKey','releaseKey',
+  'copySelected','pasteClipboard','getClipboard','clearClipboard',
+  'takeScreenshot','saveScreenshot','analyzeScreenshot','readScreen','locateElement','getScreenElements',
+  'focusWindow','snapWindow','switchApplication','minimizeWindow','maximizeWindow','closeWindow','closeApplication',
+  'openApplication','openWebsite','openFolder','speakText','showDesktopNotification',
+  'volumeUp','volumeDown','muteToggle','setVolume','mediaPlayPause','mediaNextTrack','mediaPrevTrack','mediaStop',
+  'brightnessUp','brightnessDown','setBrightness','requestPowerAction','executePowerAction',
+  'enableAutoStart','disableAutoStart','getAutoStartStatus',
+]);
+
+const BROWSER_TOOLS = new Set([
+  'desktopBrowserOpen','desktopBrowserNavigate','desktopBrowserOpenTab','desktopBrowserCloseTab','desktopBrowserSearch',
+  'desktopBrowserGetSemanticTree','desktopBrowserClick','desktopBrowserType','desktopBrowserFillForm',
+  'desktopBrowserExtractText','desktopBrowserScreenshot','desktopBrowserConnectCdp','desktopBrowserGoBack',
+  'desktopBrowserGoForward','desktopBrowserScroll','browserOpen','browserNavigate','browserSearch','browserClick',
+  'browserType','browserScroll','browserGoBack',
+]);
+
+const FILE_TOOLS = new Set([
+  'createFile','readFile','readPdf','renameFile','deleteFile','moveFile','openFolder','listFiles','searchFiles',
+  'createPythonFile','writeCodeFile','createProjectFolder','runPythonScript',
+]);
+
+export function desktopLockKey(tool: string, args: Record<string, unknown> = {}): string | null {
+  if (DESKTOP_INPUT_TOOLS.has(tool)) return 'desktop:input';
+  if (BROWSER_TOOLS.has(tool)) return 'browser:session';
+  if (FILE_TOOLS.has(tool)) {
+    const p = (args.path ?? args.folder ?? args.under ?? args.destination ?? args.name) as string | undefined;
+    if (!p) return 'file:workspace';
+    const parent = path.dirname(String(p));
+    return `file:${parent}`;
+  }
+  return null;
+}

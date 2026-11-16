@@ -76,13 +76,14 @@ export class AgentLoop {
   private modelName: string
   private onEvent: AgentEventCallback
   private abortFlag = false
-  private toolExecutor: (tool: string, args: Record<string, unknown>) => Promise<ToolExecutionResult>
+  private abortController = new AbortController()
+  private toolExecutor: (tool: string, args: Record<string, unknown>, signal?: AbortSignal) => Promise<ToolExecutionResult>
 
   constructor(
     goal: string,
     apiKey: string,
     onEvent: AgentEventCallback,
-    toolExecutor: (tool: string, args: Record<string, unknown>) => Promise<ToolExecutionResult>,
+    toolExecutor: (tool: string, args: Record<string, unknown>, signal?: AbortSignal) => Promise<ToolExecutionResult>,
     modelName?: string
   ) {
     this.state = {
@@ -100,10 +101,15 @@ export class AgentLoop {
 
   abort() {
     this.abortFlag = true
+    try { this.abortController.abort() } catch { /* already aborted */ }
   }
 
   isAborted(): boolean {
     return this.abortFlag
+  }
+
+  get signal(): AbortSignal {
+    return this.abortController.signal
   }
 
   getState(): AgentState {
@@ -345,7 +351,7 @@ Respond ONLY with valid JSON:
         }
 
         try {
-          lastResult = await this.toolExecutor(step.tool, step.args)
+          lastResult = await this.toolExecutor(step.tool, step.args, this.abortController.signal)
         } catch (e: any) {
           lastResult = { success: false, error: e.message }
         }
