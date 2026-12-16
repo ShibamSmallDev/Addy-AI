@@ -205,6 +205,14 @@ function createMainWindow() {
     return { action: 'allow' };
   });
 
+  // Prevent unexpected in-app navigation away from the local backend origin.
+  mainWindow.webContents.on('will-navigate', (event, url) => {
+    if (!url.startsWith(SERVER_ORIGIN)) {
+      event.preventDefault();
+      if (url.startsWith('http')) shell.openExternal(url);
+    }
+  });
+
   mainWindow.once('ready-to-show', () => {
     if (splashWindow) splashWindow.close();
     mainWindow?.show();

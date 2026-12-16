@@ -141,6 +141,19 @@ export class AddyAudioSession {
     }
   }
 
+  /**
+   * Notifies the server and Gemini Live session that the user shifted the visual atmosphere/theme,
+   * so Addy can acknowledge and respond to it automatically.
+   */
+  public notifyThemeChange(themeInfo: { color: string; hex: string; name: string; r: number; g: number; b: number }) {
+    if (this.ws && this.ws.readyState === WebSocket.OPEN) {
+      this.ws.send(JSON.stringify({
+        type: "theme_changed",
+        ...themeInfo
+      }));
+    }
+  }
+
   // Requests microphone and creates connections
   public async connect() {
     if (this.isActivated) return;

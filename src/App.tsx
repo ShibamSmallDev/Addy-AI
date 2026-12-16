@@ -33,6 +33,9 @@ import {
   LayoutGrid,
   CircleDot,
   Video,
+  Palette,
+  Activity,
+  MoreHorizontal,
 } from "lucide-react";
 import { motion, AnimatePresence } from "motion/react";
 import { Memory, MemoryCategory } from "./lib/memoryTypes";
@@ -42,6 +45,8 @@ import { DevPanel } from "./components/DevPanel";
 import { DesktopPanel } from "./components/DesktopPanel";
 import { SessionManagerPanel } from "./components/SessionManagerPanel";
 import { TextChatPanel, ChatMessage } from "./components/TextChatPanel";
+import { ThemeSelectorModal } from "./components/ThemeSelectorModal";
+import { resolveTheme, generateAtmosphereBackground, THEME_PRESETS, ThemeColors, hexToRgb } from "./lib/themeEngine";
 import { AddySettings, DEFAULT_SETTINGS, loadSettings, saveSettings, hydrateSettingsFromBackend } from "./lib/settingsStore";
 import { AddyWakeWordDetector } from "./lib/wakeWord";
 import { filterToolCallLeakage } from "./lib/textSanitizer";
@@ -269,7 +274,61 @@ export default function App() {
   };
 
   const [activeEmotion, setActiveEmotion] = useState<AddyEmotion>("idle");
-  const [themeColor, setThemeColor] = useState<string>("charcoal");
+  const [themeColor, setThemeColor] = useState<string>(() => {
+    try {
+      const saved = localStorage.getItem("addy_theme_color");
+      if (!saved || saved === "violet" || saved === "charcoal" || saved === "celestial") {
+        return "rose";
+      }
+      return saved;
+    } catch {
+      return "rose";
+    }
+  });
+
+  useEffect(() => {
+    try {
+      localStorage.setItem("addy_theme_color", themeColor);
+    } catch {}
+  }, [themeColor]);
+
+  const [showThemeModal, setShowThemeModal] = useState<boolean>(false);
+  const [showToolsMenu, setShowToolsMenu] = useState<boolean>(false);
+  const [themeNotification, setThemeNotification] = useState<{
+    name: string;
+    hex: string;
+    rgb: { r: number; g: number; b: number };
+  } | null>(null);
+
+  const applyTheme = useCallback((colorInput: string, notifyAddy: boolean = true) => {
+    const resolved = resolveTheme(colorInput);
+    const themeKey = resolved.id === "custom" ? resolved.primary : resolved.id;
+    setThemeColor(themeKey);
+
+    const rgbVal = hexToRgb(resolved.primary);
+    setThemeNotification({
+      name: resolved.name,
+      hex: resolved.primary,
+      rgb: rgbVal,
+    });
+
+    if (notifyAddy && sessionRef.current) {
+      sessionRef.current.notifyThemeChange({
+        color: themeKey,
+        hex: resolved.primary,
+        name: resolved.name,
+        r: rgbVal.r,
+        g: rgbVal.g,
+        b: rgbVal.b,
+      });
+    }
+  }, []);
+
+  useEffect(() => {
+    if (!themeNotification) return;
+    const t = setTimeout(() => setThemeNotification(null), 4000);
+    return () => clearTimeout(t);
+  }, [themeNotification]);
   const [userCaption, setUserCaption] = useState<string>("");
   const [characterState, setCharacterState] = useState<"idle" | "thinking" | "talking">("idle");
 
@@ -465,14 +524,28 @@ export default function App() {
         }
       },
       onTranscription: (role, text) => {
+        const mergeChunk = (prevText: string, chunk: string) => {
+          if (!prevText) return chunk;
+          if (!chunk) return prevText;
+          const needsSpace = !/\s$/.test(prevText) && !/^[\s.,!?;:)'"\]]/.test(chunk);
+          return needsSpace ? `${prevText} ${chunk}` : `${prevText}${chunk}`;
+        };
+
         if (role === "user") {
-          setUserCaption(text);
+          setUserCaption((prev) => mergeChunk(prev, text.trim()));
           setModelCaption("");
           setCharacterState("thinking");
-          // Push to chat messages
-          const id = `msg_${++msgIdCounter.current}`;
-          chatMsgIds.current.add(id);
-          setChatMessages((prev) => [...prev, { id, role: "user", text, timestamp: Date.now() }]);
+          setChatMessages((prev) => {
+            const last = prev.length > 0 ? prev[prev.length - 1] : null;
+            if (last && last.role === "user") {
+              const updated = [...prev];
+              updated[updated.length - 1] = { ...last, text: mergeChunk(last.text, text.trim()) };
+              return updated;
+            }
+            const id = `msg_${++msgIdCounter.current}`;
+            chatMsgIds.current.add(id);
+            return [...prev, { id, role: "user", text: text.trim(), timestamp: Date.now() }];
+          });
           // Stop/interrupt command detection.
           // Puts Addy to sleep (dormant: no listening, no responding, wake word stays armed so her name wakes her).
           // Supports incremental chunk buffering and various phrases ("stop listening", "go to sleep", "sleep mode", "mute mic", etc.).
@@ -504,7 +577,7 @@ export default function App() {
             const last = prev.length > 0 ? prev[prev.length - 1] : null;
             if (last && last.role === "model") {
               const updated = [...prev];
-              updated[updated.length - 1] = { ...last, text: last.text + cleanChunk };
+              updated[updated.length - 1] = { ...last, text: mergeChunk(last.text, cleanChunk) };
               return updated;
             }
             const id = `msg_${++msgIdCounter.current}`;
@@ -544,14 +617,13 @@ export default function App() {
           }
           callback({ result: `Opening ${url} in your browser.` });
         } else if (name === "changeBackground") {
-          const colorName = args.color?.toLowerCase();
-          const validColors = ["violet", "crimson", "emerald", "celestial", "gold", "rose", "charcoal"];
-          
-          if (colorName && validColors.includes(colorName)) {
-            setThemeColor(colorName);
-            callback({ result: `Successfully shifted aesthetic atmosphere to ${colorName}.` });
+          const colorInput = args.color;
+          if (colorInput) {
+            applyTheme(colorInput, false);
+            const resolved = resolveTheme(colorInput);
+            callback({ result: `Successfully shifted aesthetic atmosphere to ${resolved.name}.` });
           } else {
-            callback({ error: `Unsupported color '${colorName}'. Supported themes are: ${validColors.join(", ")}` });
+            callback({ error: `Please specify a color name or hex code (e.g. 'rose', 'celestial', 'cyberpunk', 'sunset', '#ff007f', etc.).` });
           }
         } else {
           console.warn(`[App] Unhandled tool call: ${name}`, args);
@@ -582,10 +654,8 @@ export default function App() {
         sessionRef.current?.disconnect();
       },
       onChangeTheme: (color) => {
-        const colorName = color?.toLowerCase();
-        const validColors = ["violet", "crimson", "emerald", "celestial", "gold", "rose", "charcoal"];
-        if (colorName && validColors.includes(colorName)) {
-          setThemeColor(colorName);
+        if (color) {
+          applyTheme(color, false);
         }
       },
     });
@@ -653,13 +723,26 @@ export default function App() {
         return;
       }
       const data = await res.json();
-      const mapped: ChatMessage[] = (data.messages || []).map((m: any, i: number) => ({
+      const rawMapped: ChatMessage[] = (data.messages || []).map((m: any, i: number) => ({
         id: `${sessionId}_${m.id || i}`,
         role: m.role === "Addy" ? "model" : "user",
-        text: m.text,
+        text: String(m.text || "").trim(),
         timestamp: m.timestamp || Date.now(),
-      }));
-      setChatMessages(mapped);
+      })).filter((m: ChatMessage) => m.text.length > 0);
+
+      // Coalesce consecutive same-role voice chunks so partial transcriptions render as one clean bubble per turn
+      const coalesced: ChatMessage[] = [];
+      for (const msg of rawMapped) {
+        const last = coalesced[coalesced.length - 1];
+        if (last && last.role === msg.role) {
+          const needsSpace = !/\s$/.test(last.text) && !/^[\s.,!?;:)'"\]]/.test(msg.text);
+          last.text = needsSpace ? `${last.text} ${msg.text}` : `${last.text}${msg.text}`;
+          last.timestamp = msg.timestamp;
+        } else {
+          coalesced.push({ ...msg });
+        }
+      }
+      setChatMessages(coalesced);
     } catch { /* best-effort */ }
   }, []);
 
@@ -829,24 +912,24 @@ export default function App() {
     return () => clearInterval(iv);
   }, []);
 
-  // Maps theme colors to CSS ambient light spots
+  // Maps theme colors to CSS ambient light spots & rich atmospheric gradients
   const getAmbientStyles = () => {
     switch (themeColor) {
       case "violet":
-        return "from-purple-950/40 via-violet-950/20 to-slate-950";
+        return "gradient-atmosphere-violet";
       case "crimson":
-        return "from-red-950/40 via-orange-950/20 to-slate-950";
+        return "gradient-atmosphere-crimson";
       case "emerald":
-        return "from-emerald-950/40 via-teal-950/20 to-slate-950";
+        return "gradient-atmosphere-emerald";
       case "celestial":
-        return "from-sky-950/45 via-indigo-950/25 to-slate-950";
+        return "gradient-atmosphere-celestial";
       case "gold":
-        return "from-amber-950/30 via-yellow-950/15 to-slate-950";
+        return "gradient-atmosphere-gold";
       case "rose":
-        return "from-rose-950/40 via-pink-950/20 to-slate-950";
+        return "gradient-atmosphere-rose";
       case "charcoal":
       default:
-        return "from-slate-900/50 via-slate-950/30 to-slate-950";
+        return "gradient-atmosphere-charcoal";
     }
   };
 
@@ -857,10 +940,58 @@ export default function App() {
       case "emerald": return "text-emerald-400 drop-shadow-[0_0_12px_rgba(16,185,129,0.5)]";
       case "celestial": return "text-sky-400 drop-shadow-[0_0_12px_rgba(14,165,233,0.5)]";
       case "gold": return "text-amber-400 drop-shadow-[0_0_12px_rgba(245,158,11,0.5)]";
-      case "rose": return "text-pink-400 drop-shadow-[0_0_12px_rgba(244,63,94,0.5)]";
+      case "rose": return "text-pink-400 drop-shadow-[0_0_12px_rgba(244,114,182,0.6)]";
       case "charcoal":
       default:
         return "text-indigo-400 drop-shadow-[0_0_12px_rgba(99,102,241,0.5)]";
+    }
+  };
+
+  const getSpeechCardGlow = () => {
+    switch (themeColor) {
+      case "rose":
+        return {
+          card: "border-pink-500/35 shadow-[0_16px_50px_rgba(0,0,0,0.8),0_0_35px_rgba(244,114,182,0.25)]",
+          line: "via-pink-400/80 shadow-[0_0_10px_rgba(244,114,182,0.8)]",
+          text: "text-pink-300",
+          icon: "text-pink-400",
+        };
+      case "celestial":
+        return {
+          card: "border-sky-500/35 shadow-[0_16px_50px_rgba(0,0,0,0.8),0_0_35px_rgba(14,165,233,0.22)]",
+          line: "via-sky-400/80 shadow-[0_0_10px_rgba(14,165,233,0.8)]",
+          text: "text-sky-300",
+          icon: "text-sky-400",
+        };
+      case "emerald":
+        return {
+          card: "border-emerald-500/35 shadow-[0_16px_50px_rgba(0,0,0,0.8),0_0_35px_rgba(16,185,129,0.22)]",
+          line: "via-emerald-400/80 shadow-[0_0_10px_rgba(16,185,129,0.8)]",
+          text: "text-emerald-300",
+          icon: "text-emerald-400",
+        };
+      case "crimson":
+        return {
+          card: "border-rose-500/35 shadow-[0_16px_50px_rgba(0,0,0,0.8),0_0_35px_rgba(244,63,94,0.25)]",
+          line: "via-rose-400/80 shadow-[0_0_10px_rgba(244,63,94,0.8)]",
+          text: "text-rose-300",
+          icon: "text-rose-400",
+        };
+      case "gold":
+        return {
+          card: "border-amber-500/35 shadow-[0_16px_50px_rgba(0,0,0,0.8),0_0_35px_rgba(245,158,11,0.25)]",
+          line: "via-amber-400/80 shadow-[0_0_10px_rgba(245,158,11,0.8)]",
+          text: "text-amber-300",
+          icon: "text-amber-400",
+        };
+      case "violet":
+      default:
+        return {
+          card: "border-purple-500/35 shadow-[0_16px_50px_rgba(0,0,0,0.8),0_0_35px_rgba(168,85,247,0.22)]",
+          line: "via-purple-400/80 shadow-[0_0_10px_rgba(168,85,247,0.8)]",
+          text: "text-purple-300",
+          icon: "text-purple-400",
+        };
     }
   };
 
@@ -875,18 +1006,13 @@ export default function App() {
     }
   };
 
+  const activeThemeData = resolveTheme(themeColor);
+
   return (
     <div
       id="Addy-holographic-desktop"
-      className={`relative w-full h-screen overflow-hidden bg-[#020205] text-white ${getAmbientStyles()} theme-transition select-none`}
+      className="relative w-full h-screen overflow-hidden bg-black text-white select-none"
     >
-      {/* Ambient Background Gradients matching Frosted Glass theme */}
-      <div className="absolute top-[-10%] left-[-10%] w-[500px] h-[500px] bg-purple-900/15 rounded-full blur-[120px] pointer-events-none" />
-      <div className="absolute bottom-[-10%] right-[-10%] w-[600px] h-[600px] bg-cyan-900/15 rounded-full blur-[150px] pointer-events-none" />
-      <div className="absolute top-[20%] right-[10%] w-[300px] h-[300px] bg-indigo-800/10 rounded-full blur-[100px] pointer-events-none" />
-
-      {/* Decorative grid pattern background */}
-      <div className="absolute inset-0 bg-[linear-gradient(rgba(255,255,255,0.012)_1px,transparent_1px),linear-gradient(90deg,rgba(255,255,255,0.012)_1px,transparent_1px)] bg-[size:32px_32px] pointer-events-none opacity-40" />
 
       {/* FULL VIEWPORT HOLOGRAPHIC STAGE: Addy materializes across the entire screen */}
       <div className="absolute inset-0 z-0 pointer-events-none select-none">
@@ -902,184 +1028,237 @@ export default function App() {
 
       {/* Content wrapper */}
       <motion.div
-        className="relative z-10 flex flex-col justify-between h-full p-6 sm:p-10"
+        className="relative z-10 flex flex-col justify-between h-full p-4 sm:p-8 md:p-10"
       >
-      {/* FUTURISTIC COMMAND HUD & FLOATING NAVIGATION ISLAND */}
-      <header className="relative w-full max-w-7xl mx-auto flex items-center justify-between gap-4 select-none shrink-0 z-30 pt-2">
-        {/* Brand & Core Status */}
-        <div className="flex items-center gap-3 glass-pill px-4 py-2 rounded-2xl border border-white/10 shadow-lg shrink-0">
-          <div className="relative flex items-center justify-center">
-            <div className={`w-2.5 h-2.5 rounded-full ${
-              state === "listening" || state === "speaking" 
-                ? "bg-cyan-400 animate-ping" 
-                : state === "connecting"
-                ? "bg-amber-400 animate-pulse"
-                : "bg-purple-400"
-            }`} />
-            <div className={`absolute w-2.5 h-2.5 rounded-full ${
-              state === "listening" || state === "speaking" 
-                ? "bg-cyan-400" 
-                : state === "connecting"
-                ? "bg-amber-400"
-                : "bg-purple-500"
-            }`} />
-          </div>
-          <div className="flex flex-col">
-            <div className="flex items-center gap-2">
-              <span className="text-xs font-bold tracking-[0.25em] text-white uppercase font-display">
-                ADDY AI
-              </span>
-              <span className="text-[9px] px-1.5 py-0.5 rounded-full bg-cyan-500/15 border border-cyan-400/30 text-cyan-300 font-mono font-medium">
-                v3.0
-              </span>
-            </div>
-            <span className="text-[9px] font-mono text-white/40 tracking-wider">
-              {state === "speaking" ? "TRANSCEIVING SPEECH" : state === "listening" ? "ACTIVE LISTENING" : "HOLOGRAPHIC STANDBY"}
-            </span>
-          </div>
+      {/* MINIMALIST HEADER */}
+      <header className="relative w-full max-w-6xl mx-auto flex items-center justify-between gap-3 select-none shrink-0 z-30 pt-1">
+        {/* Left: Minimalist Brand & Live Status */}
+        <div className="flex items-center gap-2.5 px-3.5 py-2 rounded-full bg-white/[0.04] border border-white/10 backdrop-blur-xl">
+          <span
+            className={`w-2 h-2 rounded-full shrink-0 transition-colors duration-300 ${
+              state === "connecting" || characterState === "thinking"
+                ? "bg-white/70 animate-pulse"
+                : state === "speaking" || state === "listening"
+                ? "bg-white shadow-[0_0_8px_rgba(255,255,255,0.85)]"
+                : "bg-white/35"
+            }`}
+          />
+          <span className="text-xs font-semibold tracking-[0.14em] text-white uppercase font-display">
+            Addy
+          </span>
+          <span className="text-[11px] font-mono text-white/55">
+            {state === "speaking"
+              ? "Speaking"
+              : characterState === "thinking"
+              ? "Thinking"
+              : state === "listening"
+              ? "Listening"
+              : state === "connecting"
+              ? "Connecting"
+              : "Standby"}
+          </span>
         </div>
 
-        {/* Floating Glass Navigation Dock — Centered */}
-        <div className="flex-1 flex justify-center">
-          <nav className="flex items-center gap-1.5 glass-panel px-3 py-1.5 rounded-2xl border border-white/10 shadow-2xl">
+        {/* Right: Essential Controls Only (Chat, Orb/Avatar, More Menu) */}
+        <div className="relative flex items-center gap-2">
+          <button
+            onClick={() => setIsTextChatOpen(!isTextChatOpen)}
+            className={`px-3.5 py-2 rounded-full flex items-center gap-2 text-xs font-mono font-medium transition-all duration-200 cursor-pointer border ${
+              isTextChatOpen
+                ? "bg-white text-black border-white shadow-[0_0_20px_rgba(255,255,255,0.2)]"
+                : "bg-white/[0.04] text-white/80 hover:text-white hover:bg-white/10 border-white/10"
+            }`}
+            title="Toggle Chat"
+          >
+            <MessageSquare size={14} />
+            <span>Chat</span>
+          </button>
+
+          <button
+            onClick={() => {
+              const nextMode = settings.visualizerMode === "video" ? "orb" : "video";
+              handleSettingsChange({ visualizerMode: nextMode });
+            }}
+            className={`px-3.5 py-2 rounded-full flex items-center gap-2 text-xs font-mono font-medium transition-all duration-200 cursor-pointer border ${
+              settings.visualizerMode === "orb"
+                ? "bg-white/[0.08] text-white border-white/25"
+                : "bg-white/[0.04] text-white/80 hover:text-white hover:bg-white/10 border-white/10"
+            }`}
+            title={settings.visualizerMode === "orb" ? "Switch to Character Video" : "Switch to Dot Orb"}
+          >
+            {settings.visualizerMode === "orb" ? (
+              <>
+                <CircleDot size={14} />
+                <span>Orb</span>
+              </>
+            ) : (
+              <>
+                <Video size={14} />
+                <span>Avatar</span>
+              </>
+            )}
+          </button>
+
+          {/* Compact Overflow Menu for Secondary Panels */}
+          <div className="relative">
             <button
-              onClick={() => setIsTextChatOpen(!isTextChatOpen)}
-              className={`px-3 py-1.5 rounded-xl flex items-center gap-2 text-xs font-mono font-medium transition-all duration-200 cursor-pointer ${
-                isTextChatOpen
-                  ? "bg-cyan-500/20 text-cyan-300 border border-cyan-400/40 shadow-[0_0_15px_rgba(34,211,238,0.2)]"
-                  : "text-white/60 hover:text-white hover:bg-white/5"
+              onClick={() => setShowToolsMenu((prev) => !prev)}
+              aria-label="More panels and settings"
+              aria-expanded={showToolsMenu}
+              className={`p-2 rounded-full flex items-center justify-center transition-all duration-200 cursor-pointer border ${
+                showToolsMenu
+                  ? "bg-white text-black border-white"
+                  : "bg-white/[0.04] text-white/70 hover:text-white hover:bg-white/10 border-white/10"
               }`}
-              title="Chat & Terminal"
+              title="More"
             >
-              <MessageSquare size={14} />
-              <span className="hidden sm:inline">CHAT</span>
+              <MoreHorizontal size={16} />
             </button>
 
-            <button
-              onClick={() => setShowMemoryDashboard(!showMemoryDashboard)}
-              className={`px-3 py-1.5 rounded-xl flex items-center gap-2 text-xs font-mono font-medium transition-all duration-200 cursor-pointer ${
-                showMemoryDashboard
-                  ? "bg-purple-500/20 text-purple-300 border border-purple-400/40 shadow-[0_0_15px_rgba(168,85,247,0.2)]"
-                  : "text-white/60 hover:text-white hover:bg-white/5"
-              }`}
-              title="Recollections & Memory Matrix"
-            >
-              <Brain size={14} />
-              <span className="hidden sm:inline">MEMORY</span>
-            </button>
+            {showToolsMenu && (
+              <>
+                <div
+                  className="fixed inset-0 z-40"
+                  onClick={() => setShowToolsMenu(false)}
+                />
+                <div className="absolute right-0 mt-2 w-52 rounded-2xl bg-[#0a0a0a]/95 border border-white/15 backdrop-blur-2xl shadow-[0_20px_50px_rgba(0,0,0,0.85)] p-1.5 z-50 flex flex-col gap-0.5 text-xs font-mono">
+                  <button
+                    onClick={() => {
+                      setShowMemoryDashboard(!showMemoryDashboard);
+                      setShowToolsMenu(false);
+                    }}
+                    className={`w-full px-3 py-2 rounded-xl flex items-center justify-between text-left transition-colors cursor-pointer ${
+                      showMemoryDashboard ? "bg-white/15 text-white" : "text-white/75 hover:bg-white/10 hover:text-white"
+                    }`}
+                  >
+                    <span className="flex items-center gap-2.5"><Brain size={14} /> Memory</span>
+                    {showMemoryDashboard && <span className="w-1.5 h-1.5 rounded-full bg-white" />}
+                  </button>
 
-            <button
-              onClick={() => setShowDesktopPanel(!showDesktopPanel)}
-              className={`px-3 py-1.5 rounded-xl flex items-center gap-2 text-xs font-mono font-medium transition-all duration-200 cursor-pointer ${
-                showDesktopPanel
-                  ? "bg-indigo-500/20 text-indigo-300 border border-indigo-400/40 shadow-[0_0_15px_rgba(99,102,241,0.2)]"
-                  : "text-white/60 hover:text-white hover:bg-white/5"
-              }`}
-              title="Desktop Automation & OS Radar"
-            >
-              <Compass size={14} />
-              <span className="hidden sm:inline">DESKTOP</span>
-            </button>
+                  <button
+                    onClick={() => {
+                      setShowDesktopPanel(!showDesktopPanel);
+                      setShowToolsMenu(false);
+                    }}
+                    className={`w-full px-3 py-2 rounded-xl flex items-center justify-between text-left transition-colors cursor-pointer ${
+                      showDesktopPanel ? "bg-white/15 text-white" : "text-white/75 hover:bg-white/10 hover:text-white"
+                    }`}
+                  >
+                    <span className="flex items-center gap-2.5"><Compass size={14} /> Desktop</span>
+                    {showDesktopPanel && <span className="w-1.5 h-1.5 rounded-full bg-white" />}
+                  </button>
 
-            <button
-              onClick={() => setShowDevPanel(!showDevPanel)}
-              className={`px-3 py-1.5 rounded-xl flex items-center gap-2 text-xs font-mono font-medium transition-all duration-200 cursor-pointer ${
-                showDevPanel
-                  ? "bg-emerald-500/20 text-emerald-300 border border-emerald-400/40 shadow-[0_0_15px_rgba(16,185,129,0.2)]"
-                  : "text-white/60 hover:text-white hover:bg-white/5"
-              }`}
-              title="Developer CLI & MCP Tools"
-            >
-              <Terminal size={14} />
-              <span className="hidden sm:inline">DEV</span>
-            </button>
+                  <button
+                    onClick={() => {
+                      setShowDevPanel(!showDevPanel);
+                      setShowToolsMenu(false);
+                    }}
+                    className={`w-full px-3 py-2 rounded-xl flex items-center justify-between text-left transition-colors cursor-pointer ${
+                      showDevPanel ? "bg-white/15 text-white" : "text-white/75 hover:bg-white/10 hover:text-white"
+                    }`}
+                  >
+                    <span className="flex items-center gap-2.5"><Terminal size={14} /> Dev</span>
+                    {showDevPanel && <span className="w-1.5 h-1.5 rounded-full bg-white" />}
+                  </button>
 
-            <button
-              onClick={isScreenSharing ? stopScreenSharing : startScreenSharing}
-              className={`px-3 py-1.5 rounded-xl flex items-center gap-2 text-xs font-mono font-medium transition-all duration-200 cursor-pointer ${
-                isScreenSharing
-                  ? "bg-cyan-500/25 text-cyan-200 border border-cyan-400/60 animate-pulse"
-                  : "text-white/60 hover:text-white hover:bg-white/5"
-              }`}
-              title="Screen Vision & Video Stream"
-            >
-              <Monitor size={14} />
-              <span className="hidden sm:inline">{isScreenSharing ? "VISION ON" : "VISION"}</span>
-            </button>
+                  <button
+                    onClick={() => {
+                      if (isScreenSharing) {
+                        stopScreenSharing();
+                      } else {
+                        startScreenSharing();
+                      }
+                      setShowToolsMenu(false);
+                    }}
+                    className={`w-full px-3 py-2 rounded-xl flex items-center justify-between text-left transition-colors cursor-pointer ${
+                      isScreenSharing ? "bg-white/15 text-white" : "text-white/75 hover:bg-white/10 hover:text-white"
+                    }`}
+                  >
+                    <span className="flex items-center gap-2.5"><Monitor size={14} /> Screen Vision</span>
+                    {isScreenSharing && <span className="w-1.5 h-1.5 rounded-full bg-white" />}
+                  </button>
 
-            {/* Visualizer Mode Switcher (Orb vs Video) */}
-            <button
-              onClick={() => {
-                const nextMode = settings.visualizerMode === "video" ? "orb" : "video";
-                handleSettingsChange({ visualizerMode: nextMode });
-              }}
-              className={`px-3 py-1.5 rounded-xl flex items-center gap-1.5 text-xs font-mono font-medium transition-all duration-200 cursor-pointer ${
-                settings.visualizerMode === "orb"
-                  ? "bg-cyan-500/15 text-cyan-300 border border-cyan-400/30 hover:bg-cyan-500/25 shadow-[0_0_12px_rgba(34,211,238,0.15)]"
-                  : "bg-purple-500/15 text-purple-300 border border-purple-400/30 hover:bg-purple-500/25 shadow-[0_0_12px_rgba(168,85,247,0.15)]"
-              }`}
-              title={settings.visualizerMode === "orb" ? "Presence: Reacting Orb (click to switch to Character Video)" : "Presence: Character Video (click to switch to Reacting Orb)"}
-            >
-              {settings.visualizerMode === "orb" ? (
-                <>
-                  <CircleDot size={13} className="text-cyan-400 animate-spin [animation-duration:8s]" />
-                  <span className="hidden sm:inline">ORB</span>
-                </>
-              ) : (
-                <>
-                  <Video size={13} className="text-purple-400" />
-                  <span className="hidden sm:inline">AVATAR</span>
-                </>
-              )}
-            </button>
+                  <button
+                    onClick={() => {
+                      setShowSessionManager(!showSessionManager);
+                      setShowToolsMenu(false);
+                    }}
+                    className={`w-full px-3 py-2 rounded-xl flex items-center justify-between text-left transition-colors cursor-pointer ${
+                      showSessionManager ? "bg-white/15 text-white" : "text-white/75 hover:bg-white/10 hover:text-white"
+                    }`}
+                  >
+                    <span className="flex items-center gap-2.5"><Clock size={14} /> History</span>
+                    {showSessionManager && <span className="w-1.5 h-1.5 rounded-full bg-white" />}
+                  </button>
 
-            <button
-              onClick={() => setShowSessionManager(!showSessionManager)}
-              className={`px-2.5 py-1.5 rounded-xl flex items-center gap-1.5 text-xs font-mono font-medium transition-all duration-200 cursor-pointer ${
-                showSessionManager
-                  ? "bg-white/20 text-white border border-white/30"
-                  : "text-white/50 hover:text-white hover:bg-white/5"
-              }`}
-              title="Session History"
-            >
-              <Clock size={14} />
-            </button>
+                  <div className="my-1 border-t border-white/10" />
 
-            <button
-              onClick={() => setShowSettings(!showSettings)}
-              className={`px-2.5 py-1.5 rounded-xl flex items-center gap-1.5 text-xs font-mono font-medium transition-all duration-200 cursor-pointer ${
-                showSettings
-                  ? "bg-white/20 text-white border border-white/30"
-                  : "text-white/50 hover:text-white hover:bg-white/5"
-              }`}
-              title="Settings & Persona Configuration"
-            >
-              <SettingsIcon size={14} className={showSettings ? "animate-spin [animation-duration:6s]" : ""} />
-            </button>
-          </nav>
-        </div>
+                  <button
+                    onClick={() => {
+                      setShowThemeModal(true);
+                      setShowToolsMenu(false);
+                    }}
+                    className="w-full px-3 py-2 rounded-xl flex items-center gap-2.5 text-left text-white/75 hover:bg-white/10 hover:text-white transition-colors cursor-pointer"
+                  >
+                    <Palette size={14} /> Theme Matrix
+                  </button>
 
-        {/* Live System Telemetry Badges */}
-        <div className="hidden lg:flex items-center gap-2 font-mono text-[10px] shrink-0">
-          <div className="glass-pill px-3 py-1.5 rounded-xl flex items-center gap-2 border border-purple-500/20 bg-purple-950/20 text-purple-300">
-            <Mic size={11} className="text-purple-400" />
-            <span>WAKE: BABE / ADDY</span>
-          </div>
-
-          <div className="glass-pill px-3 py-1.5 rounded-xl flex items-center gap-2 border border-emerald-500/20 bg-emerald-950/20 text-emerald-300">
-            <div className="w-1.5 h-1.5 rounded-full bg-emerald-400" />
-            <span>EDGE BROWSER 2.0</span>
-          </div>
-
-          <div className="glass-pill px-3 py-1.5 rounded-xl flex items-center gap-2 border border-cyan-500/20 bg-cyan-950/20 text-cyan-300">
-            <Radio size={11} className="animate-pulse" />
-            <span>AGENT :8765</span>
+                  <button
+                    onClick={() => {
+                      setShowSettings(!showSettings);
+                      setShowToolsMenu(false);
+                    }}
+                    className={`w-full px-3 py-2 rounded-xl flex items-center justify-between text-left transition-colors cursor-pointer ${
+                      showSettings ? "bg-white/15 text-white" : "text-white/75 hover:bg-white/10 hover:text-white"
+                    }`}
+                  >
+                    <span className="flex items-center gap-2.5"><SettingsIcon size={14} /> Settings</span>
+                    {showSettings && <span className="w-1.5 h-1.5 rounded-full bg-white" />}
+                  </button>
+                </div>
+              </>
+            )}
           </div>
         </div>
       </header>
 
       {/* CORE AVATAR AND VISUALS */}
-      <main className="relative z-10 flex-1 w-full max-w-4xl mx-auto flex flex-col items-center justify-between py-6">
+      <main className="relative z-10 flex-1 w-full max-w-4xl mx-auto flex flex-col items-center justify-between py-4">
+        {/* Atmosphere Shift Live Toast Banner */}
+        <AnimatePresence>
+          {themeNotification && (
+            <motion.div
+              initial={{ opacity: 0, y: -20, scale: 0.95 }}
+              animate={{ opacity: 1, y: 0, scale: 1 }}
+              exit={{ opacity: 0, y: -15, scale: 0.95 }}
+              transition={{ type: "spring", damping: 25, stiffness: 280 }}
+              className="absolute top-2 inset-x-0 z-40 flex justify-center pointer-events-none"
+            >
+              <div
+                className="px-4 py-2 rounded-2xl border backdrop-blur-2xl shadow-[0_10px_40px_rgba(0,0,0,0.8)] flex items-center gap-3 text-xs"
+                style={{
+                  backgroundColor: `${themeNotification.hex}25`,
+                  borderColor: `${themeNotification.hex}60`,
+                }}
+              >
+                <div
+                  className="w-3.5 h-3.5 rounded-full shadow-[0_0_12px_currentColor] shrink-0 animate-ping"
+                  style={{ backgroundColor: themeNotification.hex, color: themeNotification.hex }}
+                />
+                <div className="flex items-center gap-2 text-white">
+                  <span className="font-semibold font-display">Atmosphere Shifted:</span>
+                  <span className="font-medium text-pink-200">{themeNotification.name}</span>
+                  <span className="font-mono text-[10px] text-white/70 px-1.5 py-0.5 rounded bg-black/40 border border-white/10 uppercase">
+                    {themeNotification.hex}
+                  </span>
+                  <span className="font-mono text-[10px] text-white/60">
+                    RGB({themeNotification.rgb.r}, {themeNotification.rgb.g}, {themeNotification.rgb.b})
+                  </span>
+                </div>
+              </div>
+            </motion.div>
+          )}
+        </AnimatePresence>
         
         {/* Browser Link notification — opens in user's default browser */}
         <AnimatePresence>
@@ -1103,14 +1282,14 @@ export default function App() {
                 <div className="flex items-center gap-1.5">
                   <button
                     onClick={() => { window.open(activeProjectorUrl, "_blank"); setActiveProjectorUrl(null); }}
-                    className="p-2 rounded-xl bg-indigo-500 text-white hover:bg-indigo-400 transition flex items-center gap-1"
+                    className="p-2 rounded-xl bg-indigo-500 text-white hover:bg-indigo-400 transition flex items-center gap-1 cursor-pointer"
                     title="Open in your default browser"
                   >
                     <ExternalLink size={14} />
                   </button>
                   <button
                     onClick={() => setActiveProjectorUrl(null)}
-                    className="p-2 rounded-xl hover:bg-white/5 text-slate-400 hover:text-white transition"
+                    className="p-2 rounded-xl hover:bg-white/5 text-slate-400 hover:text-white transition cursor-pointer"
                   >
                     <X size={14} />
                   </button>
@@ -1121,47 +1300,86 @@ export default function App() {
         </AnimatePresence>
 
         {/* Space Spacer to avoid head area */}
-        <div className="h-10 sm:h-20" />
+        <div className="h-6 sm:h-16" />
 
-        {/* Cinematic dialogue layer overlay - Addy's voice shown here */}
-        <div id="cinematic-subtitles" className="w-full max-w-3xl flex flex-col items-center justify-center text-center px-6 relative z-25 mt-auto mb-6 pointer-events-none min-h-[6rem]">
+        {/* 3. DIALOGUE & SUBTITLE LAYER: REFINED FROSTED HOLOGRAPHIC SPEECH CARD */}
+        <div id="cinematic-subtitles" className="w-full max-w-3xl flex flex-col items-center justify-center text-center px-4 relative z-25 mt-auto mb-4 pointer-events-none min-h-[6.5rem]">
           <AnimatePresence mode="wait">
-            {(() => {
-              const activeText = modelCaption 
-                ? modelCaption 
-                : state === "speaking"
-                  ? ""
-                  : state === "listening" 
-                    ? "I am listening. Speak freely..." 
-                    : state === "connecting" 
-                      ? "Materializing presence links..." 
-                      : "";
+            {modelCaption ? (
+              <motion.div
+                key="model-caption"
+                initial={{ opacity: 0, y: 16, filter: "blur(8px)", scale: 0.98 }}
+                animate={{ opacity: 1, y: 0, filter: "blur(0px)", scale: 1 }}
+                exit={{ opacity: 0, y: -12, filter: "blur(8px)", scale: 0.98 }}
+                transition={{ duration: 0.45, ease: [0.16, 1, 0.3, 1] }}
+                className={`relative backdrop-blur-2xl bg-black/60 border ${getSpeechCardGlow().card} rounded-3xl p-6 sm:p-7 max-w-2xl w-full pointer-events-auto overflow-hidden text-left`}
+              >
+                {/* Top holographic accent line */}
+                <div className={`absolute top-0 left-0 right-0 h-[1.5px] bg-gradient-to-r from-transparent ${getSpeechCardGlow().line} to-transparent`} />
+                
+                {/* Holographic Header Metadata */}
+                <div className="flex items-center justify-between pb-2.5 mb-3 border-b border-white/10 text-[10px] font-mono tracking-widest uppercase">
+                  <div className={`flex items-center gap-2 ${getSpeechCardGlow().text}`}>
+                    <Sparkles size={12} className={`${getSpeechCardGlow().icon} animate-pulse`} />
+                    <span className="font-semibold">ADDY // NEURAL SYNTHESIS</span>
+                  </div>
+                  <div className="flex items-center gap-1.5 text-cyan-400 font-semibold">
+                    <span className="w-1.5 h-1.5 rounded-full bg-cyan-400 animate-ping" />
+                    <span className="text-[9px]">LIVE STREAM</span>
+                  </div>
+                </div>
 
-              return activeText ? (
-                <motion.div
-                  key={modelCaption ? "model" : "status"}
-                  initial={{ opacity: 0, y: 15, filter: "blur(6px)" }}
-                  animate={{ opacity: 1, y: 0, filter: "blur(0px)" }}
-                  exit={{ opacity: 0, y: -15, filter: "blur(6px)" }}
-                  transition={{ duration: 0.6, ease: [0.16, 1, 0.3, 1] }}
-                  className="flex flex-col items-center justify-center w-full"
-                >
-                  {modelCaption ? (
-                    <h2 className="text-xl sm:text-2xl font-light text-white leading-relaxed tracking-wide font-display max-w-2xl drop-shadow-[0_2px_20px_rgba(0,0,0,0.9)]">
-                      {activeText}
-                    </h2>
-                  ) : (
-                    <span className="text-xs sm:text-sm uppercase tracking-[0.3em] font-medium text-white/30 font-sans tracking-widest drop-shadow-[0_1px_4px_rgba(0, 0, 0, 0.5)]">
-                      {activeText}
-                    </span>
-                  )}
-                </motion.div>
-              ) : null;
-            })()}
+                {/* Spoken Spoken Words in Elegant Typography */}
+                <h2 className="text-lg sm:text-2xl font-light text-white leading-relaxed tracking-wide font-display select-text drop-shadow-[0_2px_14px_rgba(0,0,0,0.9)]">
+                  {modelCaption}
+                </h2>
+              </motion.div>
+            ) : userCaption ? (
+              <motion.div
+                key="user-caption"
+                initial={{ opacity: 0, y: 12, scale: 0.98 }}
+                animate={{ opacity: 1, y: 0, scale: 1 }}
+                exit={{ opacity: 0, y: -12, scale: 0.98 }}
+                transition={{ duration: 0.3 }}
+                className="flex items-center gap-3 px-6 py-3 rounded-2xl bg-cyan-950/50 border border-cyan-400/40 backdrop-blur-2xl shadow-[0_8px_30px_rgba(34,211,238,0.2)] text-cyan-200 max-w-xl pointer-events-auto"
+              >
+                <div className="w-2 h-2 rounded-full bg-cyan-400 animate-ping shrink-0" />
+                <span className="text-[10px] font-mono font-bold text-cyan-300 uppercase tracking-widest shrink-0">YOU</span>
+                <span className="text-sm font-light text-cyan-100 italic truncate max-w-md">"{userCaption}"</span>
+              </motion.div>
+            ) : (
+              <motion.div
+                key="idle-prompt"
+                initial={{ opacity: 0, y: 8, filter: "blur(4px)" }}
+                animate={{ opacity: 1, y: 0, filter: "blur(0px)" }}
+                exit={{ opacity: 0, y: -8, filter: "blur(4px)" }}
+                transition={{ duration: 0.4 }}
+                className="flex items-center gap-3 px-6 py-2.5 rounded-full bg-black/40 border border-white/10 backdrop-blur-2xl shadow-xl text-white/50 text-xs sm:text-sm font-light tracking-wide font-sans pointer-events-auto"
+              >
+                <span
+                  className="w-2 h-2 rounded-full"
+                  style={{
+                    backgroundColor:
+                      state === "listening" || state === "speaking"
+                        ? activeThemeData.primary
+                        : state === "connecting"
+                        ? "#fbbf24"
+                        : "#34d399",
+                  }}
+                />
+                <span>
+                  {state === "listening"
+                    ? "Listening — speak freely"
+                    : state === "connecting"
+                    ? "Connecting voice session..."
+                    : state === "speaking"
+                    ? "Speaking..."
+                    : 'Standby — click Awake or say "Babe"'}
+                </span>
+              </motion.div>
+            )}
           </AnimatePresence>
         </div>
-
-
 
         {/* Global Error Banner */}
         <AnimatePresence>
@@ -1170,17 +1388,18 @@ export default function App() {
               initial={{ opacity: 0, y: 15 }}
               animate={{ opacity: 1, y: 0 }}
               exit={{ opacity: 0, y: 15 }}
-              className="mt-6 flex items-start gap-3 p-4 rounded-2xl border border-rose-500/20 bg-rose-950/40 backdrop-blur-xl max-w-md w-full text-left"
+              role="alert"
+              className="mt-4 flex items-start gap-3 p-4 rounded-2xl border border-rose-500/25 bg-rose-950/60 backdrop-blur-xl max-w-md w-full text-left"
             >
               <CircleAlert className="text-rose-400 shrink-0 mt-0.5" size={18} />
               <div>
-                <h4 className="text-xs font-bold uppercase tracking-widest text-rose-300 font-mono">Core Error Protocol</h4>
-                <p className="text-xs text-rose-200 mt-1 leading-relaxed">{errorText}</p>
+                <h4 className="text-xs font-semibold text-rose-200 font-display">Connection error</h4>
+                <p className="text-xs text-rose-100/85 mt-1 leading-relaxed">{errorText}</p>
                 <button
                   onClick={() => setErrorText(null)}
-                  className="mt-2 text-[10px] font-bold text-rose-400 underline font-mono uppercase"
+                  className="mt-2 text-xs font-medium text-rose-300 underline cursor-pointer"
                 >
-                  Dismiss Code
+                  Dismiss
                 </button>
               </div>
             </motion.div>
@@ -1189,102 +1408,101 @@ export default function App() {
 
       </main>
 
-      {/* FOOTER INTERFACE WITH WAVEFORM AND CONTROLS */}
-      <footer className="relative z-10 w-full max-w-2xl mx-auto flex flex-col items-center gap-5 mt-auto">
-        
-        {/* Text input removed — use the TEXT CHAT panel for typing */}
+      {/* 4. MINIMALIST VOICE CONSOLE */}
+      <footer className="relative z-10 w-full max-w-md mx-auto flex flex-col items-center gap-3 mt-auto pb-1">
+        {/* Voice Core Button */}
+        <div className="relative flex items-center justify-center group">
+          {/* Subtle Monochrome Aura */}
+          <div
+            className="absolute -inset-3 rounded-full transition-all duration-500 pointer-events-none blur-xl"
+            style={{
+              backgroundColor:
+                state === "listening" || state === "speaking"
+                  ? "rgba(255, 255, 255, 0.16)"
+                  : state === "connecting"
+                  ? "rgba(255, 255, 255, 0.08)"
+                  : "transparent",
+            }}
+          />
 
-        {/* Dynamic Minimalist Waveform Visualizer */}
-        <div className="flex items-center justify-center gap-1 h-8 w-44">
-          {[12, 28, 16, 32, 20, 8].map((baseHeight, idx) => {
-            let heightFactor = 0.35;
-            if (state === "speaking") {
-              heightFactor = 0.35 + Math.sin(Date.now() * 0.02 + idx * 0.9) * 0.65;
-            } else if (state === "listening") {
-              heightFactor = 0.2 + Math.sin(Date.now() * 0.01 + idx * 0.5) * 0.4;
-            } else {
-              heightFactor = idx % 2 === 0 ? 0.25 : 0.12;
-            }
-            const calculatedHeight = Math.max(3, baseHeight * heightFactor);
-
-            return (
-              <div
-                key={idx}
-                className={`w-0.5 rounded-full transition-all duration-300 ${
-                  state === "speaking" ? "bg-purple-400" : state === "listening" ? "bg-cyan-400" : "bg-white/10"
-                }`}
-                style={{ height: `${calculatedHeight}px` }}
-              />
-            );
-          })}
-        </div>
-
-        {/* Glossy Beautiful Primary Connector Core Node */}
-        <div className="flex items-center justify-center relative mb-4 gap-3">
-          {/* Mic mute button */}
-          {(state !== "disconnected" || isMicMuted) && (
-            <button 
-              onClick={handleMicMute}
-              className={`w-10 h-10 rounded-full flex items-center justify-center transition-all duration-300 cursor-pointer ${
-                isMicMuted
-                  ? "bg-rose-500/15 border border-rose-500/40 text-rose-300 hover:bg-rose-500/25"
-                  : "bg-white/5 border border-white/10 text-slate-400 hover:text-white hover:bg-white/10"
-              }`}
-              title={isMicMuted ? "Unmute microphone" : "Mute microphone"}
-            >
-              <MicOff size={14} />
-            </button>
-          )}
-
-          <button 
+          {/* Main Core Button */}
+          <button
             onClick={handleToggleConnection}
-            className={`w-20 h-20 rounded-full flex items-center justify-center transition-all duration-500 cursor-pointer ${
+            aria-label={state === "disconnected" ? `Awake ${settings.assistantName || "Addy"}` : "Sleep voice core"}
+            aria-pressed={state !== "disconnected"}
+            className={`relative w-16 h-16 sm:w-18 sm:h-18 rounded-full flex items-center justify-center transition-all duration-300 cursor-pointer border hover:scale-105 active:scale-95 ${
               state === "disconnected"
-                ? "bg-white/10 hover:bg-white/15 border border-white/15 text-white shadow-[0_0_20px_rgba(255,255,255,0.02)] hover:scale-105 active:scale-95"
-                : state === "listening"
-                ? "bg-cyan-500/15 hover:bg-cyan-500/25 border border-cyan-400/80 text-cyan-200 shadow-[0_0_35px_rgba(34,211,238,0.3)] animate-pulse scale-105"
-                : state === "speaking"
-                ? "bg-purple-500/90 hover:bg-purple-600 border border-purple-400/95 text-white shadow-[0_0_35px_rgba(168,85,247,0.4)] scale-105"
-                : "bg-amber-600 border border-amber-300 text-white animate-spin"
+                ? "bg-white/[0.06] border-white/20 text-white/85 hover:bg-white/10"
+                : state === "connecting"
+                ? "bg-white/10 border-white/40 text-white"
+                : "bg-white text-black border-white shadow-[0_0_32px_rgba(255,255,255,0.28)]"
             }`}
             title={state === "disconnected" ? `Awake ${settings.assistantName || "Addy"}` : "Sleep core"}
           >
-            {state === "disconnected" ? (
-              <Power className="opacity-80" size={24} />
-            ) : state === "connecting" ? (
-              <div className="w-6 h-6 border-2 border-white border-t-transparent rounded-full animate-spin" />
-            ) : state === "listening" ? (
-              <Mic size={24} className="text-cyan-200" />
-            ) : (
-              <Volume2 size={24} className="text-white" />
-            )}
+            <div className="relative flex items-center justify-center">
+              {state === "disconnected" ? (
+                <Power size={22} />
+              ) : state === "connecting" ? (
+                <div className="w-6 h-6 border-2 border-white border-t-transparent rounded-full animate-spin" />
+              ) : state === "listening" ? (
+                <Mic size={22} />
+              ) : (
+                <Volume2 size={22} />
+              )}
+            </div>
           </button>
 
-          {/* Clear notifications */}
+          {/* Integrated Mic Mute Satellite Button */}
+          {(state !== "disconnected" || isMicMuted) && (
+            <motion.button
+              initial={{ opacity: 0, scale: 0.8, x: -10 }}
+              animate={{ opacity: 1, scale: 1, x: 0 }}
+              exit={{ opacity: 0, scale: 0.8, x: -10 }}
+              onClick={handleMicMute}
+              aria-label={isMicMuted ? "Unmute microphone" : "Mute microphone"}
+              aria-pressed={isMicMuted}
+              className={`absolute -left-14 w-10 h-10 rounded-full flex items-center justify-center transition-colors duration-200 cursor-pointer border ${
+                isMicMuted
+                  ? "bg-white text-black border-white"
+                  : "bg-white/[0.06] border-white/15 text-white/75 hover:text-white hover:bg-white/15"
+              }`}
+              title={isMicMuted ? "Unmute microphone (Listening suspended)" : "Mute microphone (Preserve wake word)"}
+            >
+              {isMicMuted ? <MicOff size={15} /> : <Mic size={15} />}
+            </motion.button>
+          )}
+
+          {/* Notification Dismissal Satellite */}
           {(activeProjectorUrl || errorText) && (
-            <button 
+            <button
               onClick={() => {
                 setActiveProjectorUrl(null);
                 setErrorText(null);
               }}
-              className="absolute right-[-60px] p-2 rounded-full hover:bg-white/5 text-slate-400 hover:text-white transition duration-150 cursor-pointer"
+              aria-label="Clear notifications"
+              className="absolute -right-14 p-2.5 rounded-full bg-white/[0.06] border border-white/15 hover:bg-white/15 text-white/75 hover:text-white transition duration-200 cursor-pointer"
               title="Clear notifications"
             >
-              <X size={16} />
+              <X size={15} />
             </button>
           )}
         </div>
 
-        {/* Subtle Wake word status indicator */}
-        <div className="mt-1 flex items-center gap-1.5 text-[9px] tracking-widest uppercase font-mono text-white/30">
-          <span className={`w-1.5 h-1.5 rounded-full ${
-            wakeState === "listening" ? "bg-emerald-400 animate-pulse" :
-            wakeState === "triggered" ? "bg-purple-400 animate-ping" :
-            wakeState === "error" ? "bg-white/20" : "bg-white/10"
-          }`} />
-          <span>WAKE WORD: {wakeState === "error" ? "STANDBY" : wakeState.toUpperCase()}</span>
+        {/* Wake Word Status Indicator */}
+        <div className="flex items-center gap-2 text-[11px] font-mono text-white/45">
+          <span
+            className={`w-1.5 h-1.5 rounded-full ${
+              wakeState === "listening"
+                ? "bg-white/75"
+                : wakeState === "triggered"
+                ? "bg-white animate-pulse"
+                : "bg-white/25"
+            }`}
+          />
+          <span>
+            Wake word: {wakeState === "error" ? "Standby" : wakeState} · Say "Babe" or "Addy"
+          </span>
         </div>
-
       </footer>
       </motion.div>
 
@@ -1481,6 +1699,14 @@ export default function App() {
         onSelectSession={handleSelectSession}
         onRefreshSessions={refreshSessions}
       />
+      {/* Universal Atmosphere & Theme Selector Matrix */}
+      <ThemeSelectorModal
+        isOpen={showThemeModal}
+        onClose={() => setShowThemeModal(false)}
+        activeTheme={themeColor}
+        onSelectTheme={(t) => applyTheme(t, true)}
+      />
+
       {mousePos && (
         <div className="fixed bottom-4 left-4 z-40 bg-black/60 border border-white/10 rounded-lg px-3 py-1.5 font-mono text-[11px] text-white/50 pointer-events-none select-none backdrop-blur-sm">
           <span className="text-white/30">cursor</span>{" "}

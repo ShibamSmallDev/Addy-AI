@@ -1,6 +1,7 @@
 import { storeMemory } from '../memory/retriever'
 import type { MemoryCategory } from '../memory/retriever'
 import { providerManager } from '../providers/ProviderManager'
+import { verify, type VerificationResult } from '../lib/verification'
 import { ProviderFailureError, type ProviderPhase } from '../providers/errors'
 import { parsePlanJson, validatePlan, PlanValidationError, isPlainObject } from './plan-validator'
 import { DESKTOP_TOOLS } from '../tools/desktop-tools'
@@ -57,6 +58,7 @@ export interface AgentState {
   stepResults: AgentStepResult[]
   summary?: string
   spokenAnnouncement?: string
+  verification?: VerificationResult
 }
 
 export type AgentEventCallback = (event: {
@@ -78,13 +80,15 @@ export class AgentLoop {
   private abortFlag = false
   private abortController = new AbortController()
   private toolExecutor: (tool: string, args: Record<string, unknown>, signal?: AbortSignal) => Promise<ToolExecutionResult>
+  private memoryRetriever?: (goal: string) => Promise<string>
 
   constructor(
     goal: string,
     apiKey: string,
     onEvent: AgentEventCallback,
     toolExecutor: (tool: string, args: Record<string, unknown>, signal?: AbortSignal) => Promise<ToolExecutionResult>,
-    modelName?: string
+    modelName?: string,
+    memoryRetriever?: (goal: string) => Promise<string>
   ) {
     this.state = {
       goal,
@@ -97,6 +101,7 @@ export class AgentLoop {
     this.modelName = modelName || DEFAULT_MODEL
     this.onEvent = onEvent
     this.toolExecutor = toolExecutor
+    this.memoryRetriever = memoryRetriever
   }
 
   abort() {
@@ -207,9 +212,17 @@ Fix exactly these problems while keeping the same goal. Tool names must come fro
       '  systemInfo() - Get system specifications',
     ]
 
+    let memoryBlock = ''
+    if (this.memoryRetriever) {
+      try {
+        memoryBlock = await this.memoryRetriever(this.state.goal)
+      } catch { /* best-effort */ }
+    }
+
     const planPrompt = `You are Addy, an elite autonomous AI companion and coding agent with Hermes-style reflection and OpenClaw execution patterns.
 
 Goal: "${this.state.goal}"
+${memoryBlock ? '\nRelevant memory context (use only if relevant):\n' + memoryBlock : ''}
 
 Available tools:
 ${toolsList.join('\n')}
@@ -470,6 +483,13 @@ Synthesize the final result and provide a natural spoken summary for Addy.`
       const failure = ProviderFailureError.from(err, 'summary')
       console.warn(`[AgentLoop] Summary generation unavailable: ${failure.message}`)
       this.state.summary = `All ${this.state.plan.steps.length} steps executed successfully for: ${this.state.goal}. Model summary unavailable (${failure.kind}).`
+    }
+
+    // Evidence-based verification (P5-1): classify completion from step evidence.
+    if (this.state.plan) {
+      const steps = this.state.plan.steps.map((s) => ({ tool: s.tool, args: s.args }))
+      const results = this.state.stepResults.map((r) => ({ success: r.result.success, error: r.result.error, data: r.result.data }))
+      this.state.verification = verify(this.state.goal, steps, results)
     }
 
     this.state.status = 'completed'

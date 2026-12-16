@@ -232,7 +232,12 @@ export type PermissionCategory =
   | 'NETWORK'
   | 'PACKAGE_INSTALL'
   | 'SYSTEM_CHANGE'
-  | 'DESKTOP_CONTROL';
+  | 'DESKTOP_CONTROL'
+  | 'BROWSER_NAVIGATE'
+  | 'BROWSER_FORM_SUBMIT'
+  | 'MESSAGE_SEND'
+  | 'PURCHASE'
+  | 'POWER_ACTION';
 
 export type PermissionDecision = 'ALLOW' | 'ASK' | 'DENY';
 
@@ -305,4 +310,5 @@ export interface PermissionService {
   grantApproval(request: PermissionRequest, scope?: 'once' | 'session'): void;
   revokeApproval(request: PermissionRequest): void;
   hasApproval(request: PermissionRequest): boolean;
+  getAuditLog(): Array<{ timestamp: number; category: PermissionCategory; operation: string; resource: string; decision: PermissionDecision; reason?: string }>;
 }

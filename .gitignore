@@ -38,3 +38,8 @@ proactive_config.json
 
 # Autopilot runtime state (not source)
 .autopilot/
+
+# Generated PyInstaller build output
+agent_build/
+# Machine-specific settings
+.claude/settings.local.json

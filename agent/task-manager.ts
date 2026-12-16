@@ -74,7 +74,8 @@ export class AgentTaskManager {
   constructor(
     private exec: ToolExec,
     private onProgress: (p: AgentProgress) => void = () => {},
-    private loopFactory: LoopFactory = defaultLoopFactory
+    private loopFactory: LoopFactory = defaultLoopFactory,
+    private checkpointSaver?: (taskId: string, stepIndex: number, inputSummary: string | undefined, output: unknown) => void
   ) {}
 
   start(goal: string): AgentTaskRecord {
@@ -162,6 +163,13 @@ export class AgentTaskManager {
     }
     if (type === 'step-done') {
       if (!alreadyTerminal) rec.stepsDone++
+      if (this.checkpointSaver) {
+        try {
+          const step = data?.step
+          const result = data?.result
+          this.checkpointSaver(rec.taskId, rec.stepsDone, step?.description, result?.data ?? result)
+        } catch { /* best-effort */ }
+      }
     }
 
     let summary: string | undefined

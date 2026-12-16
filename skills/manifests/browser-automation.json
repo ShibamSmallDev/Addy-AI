@@ -1,0 +1,9 @@
+{
+  "id": "browser-automation",
+  "version": "1.0.0",
+  "name": "Browser Automation",
+  "description": "Open, navigate, search, and interact with web pages via Microsoft Edge and Playwright.",
+  "instructions": "Use desktopBrowser* tools to control the browser. Always get the semantic tree before clicking.",
+  "requiredTools": ["desktopBrowserOpen", "desktopBrowserNavigate", "desktopBrowserSearch", "desktopBrowserGetSemanticTree", "desktopBrowserClick", "desktopBrowserType"],
+  "requiredPermissions": ["BROWSER_NAVIGATE", "BROWSER_FORM_SUBMIT"]
+}

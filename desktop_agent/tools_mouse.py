@@ -62,7 +62,8 @@ def _normalize_button(btn: str) -> str:
 def _set_cursor_position(x: int, y: int) -> None:
     """Set physical cursor position via Win32 SetCursorPos with PyAutoGUI fallback."""
     try:
-        ctypes.windll.user32.SetCursorPos(int(x), int(y))
+        if ctypes.windll.user32.SetCursorPos(int(x), int(y)):
+            return
     except Exception:
         pass
     try:
@@ -209,20 +210,17 @@ def mouse_click(args: Dict[str, Any]) -> Dict[str, Any]:
         else:
             _set_cursor_position(target_x, target_y)
         time.sleep(0.02)
+        cur_x, cur_y = target_x, target_y
+    else:
+        cur_x, cur_y = _get_cursor_pos()
 
-    # Move cursor first then execute click
-    cur_x, cur_y = _get_cursor_pos()
-    _set_cursor_position(cur_x, cur_y)
-    
     try:
-        pyautogui.click(x=cur_x, y=cur_y, button=btn, _pause=False)
-    except Exception:
-        # Fallback to mouse_event API if pyautogui raises
-        down_flag = 0x0002 if btn == "left" else (0x0008 if btn == "right" else 0x0020)
-        up_flag = 0x0004 if btn == "left" else (0x0010 if btn == "right" else 0x0040)
-        ctypes.windll.user32.mouse_event(down_flag, 0, 0, 0, 0)
+        down_flag, up_flag = BUTTON_FLAGS[btn]
+        _mouse_event(down_flag)
         time.sleep(0.02)
-        ctypes.windll.user32.mouse_event(up_flag, 0, 0, 0, 0)
+        _mouse_event(up_flag)
+    except Exception:
+        pyautogui.click(x=cur_x, y=cur_y, button=btn, _pause=False)
 
     log.info("mouseClick %s at (%d, %d)", btn, cur_x, cur_y)
     return {"result": f"{btn.capitalize()} click executed at ({cur_x}, {cur_y})"}

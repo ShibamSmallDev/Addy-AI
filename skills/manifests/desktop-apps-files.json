@@ -1,0 +1,9 @@
+{
+  "id": "desktop-apps-files",
+  "version": "1.0.0",
+  "name": "Desktop Apps and Files",
+  "description": "Open/close applications and manage files.",
+  "instructions": "Use openApplication, closeApplication, openFolder, listFiles, createFile, readFile.",
+  "requiredTools": ["openApplication", "closeApplication", "openFolder", "listFiles", "createFile", "readFile"],
+  "requiredPermissions": ["DESKTOP_CONTROL", "FILE_READ", "FILE_WRITE"]
+}

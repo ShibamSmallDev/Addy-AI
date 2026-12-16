@@ -36,6 +36,10 @@ export const AddyCoreVisualizer: React.FC<AddyCoreVisualizerProps> = ({
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const animationRef = useRef<number | null>(null);
   
+  // Ambient backlighting node refs for reactive voice activity pulsing
+  const ambientBacklightRef = useRef<HTMLDivElement | null>(null);
+  const avatarBacklightRef = useRef<HTMLDivElement | null>(null);
+
   // Video element refs for character state machine
   const idleVideoRef = useRef<HTMLVideoElement | null>(null);
   const thinkingVideoRef = useRef<HTMLVideoElement | null>(null);
@@ -62,6 +66,49 @@ export const AddyCoreVisualizer: React.FC<AddyCoreVisualizerProps> = ({
     size: number;
     opacity: number;
   }>>([]);
+
+
+  // Subtle, sophisticated ambient backlight gradients
+  const getAtmosphereColors = () => {
+    switch (themeColor) {
+      case "violet":
+        return {
+          core: "from-purple-500/18 via-violet-600/10 to-transparent",
+          halo: "from-violet-600/12 via-purple-950/06 to-transparent",
+        };
+      case "crimson":
+        return {
+          core: "from-rose-500/16 via-red-600/10 to-transparent",
+          halo: "from-rose-600/10 via-red-950/06 to-transparent",
+        };
+      case "emerald":
+        return {
+          core: "from-emerald-500/16 via-teal-600/10 to-transparent",
+          halo: "from-emerald-600/10 via-teal-950/06 to-transparent",
+        };
+      case "celestial":
+        return {
+          core: "from-sky-500/18 via-cyan-600/10 to-transparent",
+          halo: "from-sky-600/12 via-blue-950/06 to-transparent",
+        };
+      case "gold":
+        return {
+          core: "from-amber-500/16 via-yellow-600/08 to-transparent",
+          halo: "from-amber-600/10 via-amber-950/06 to-transparent",
+        };
+      case "rose":
+        return {
+          core: "from-pink-500/18 via-rose-600/10 to-transparent",
+          halo: "from-pink-600/10 via-rose-950/06 to-transparent",
+        };
+      case "charcoal":
+      default:
+        return {
+          core: "from-indigo-500/16 via-violet-600/10 to-transparent",
+          halo: "from-indigo-600/10 via-purple-950/06 to-transparent",
+        };
+    }
+  };
 
   // Synchronized video playback state manager (highly polished and flicker-free)
   useEffect(() => {
@@ -204,8 +251,23 @@ export const AddyCoreVisualizer: React.FC<AddyCoreVisualizerProps> = ({
         } catch (e) {}
       }
 
-      // Smooth amplitude tracking for real-time particle excitation
+      // Smooth amplitude tracking for real-time particle excitation & backlight pulsing
       speechVolumeRef.current += (audioLevel / 255 - speechVolumeRef.current) * 0.2;
+
+      // Reactively pulse the ambient backlight nodes directly with speech amplitude
+      const currentVol = speechVolumeRef.current;
+      if (ambientBacklightRef.current) {
+        const scale = 1 + currentVol * 0.22;
+        const opacity = 0.55 + currentVol * 0.35;
+        ambientBacklightRef.current.style.transform = `scale(${scale})`;
+        ambientBacklightRef.current.style.opacity = `${opacity}`;
+      }
+      if (avatarBacklightRef.current) {
+        const scale = 1 + currentVol * 0.18;
+        const opacity = 0.6 + currentVol * 0.4;
+        avatarBacklightRef.current.style.transform = `scale(${scale})`;
+        avatarBacklightRef.current.style.opacity = `${opacity}`;
+      }
 
       // Cinematic ambient stardust sizing
       const baseScale = height / 440;
@@ -286,24 +348,20 @@ export const AddyCoreVisualizer: React.FC<AddyCoreVisualizerProps> = ({
     };
   }, [session, state, themeColor, activeEmotion, characterState]);
 
-  return (
-    <div className="relative w-full h-full flex items-center justify-center overflow-hidden">
-      {/* 1. Behind Overlay / Atmospheric Backlight Glow (Z-index 0) */}
-      <div className="absolute inset-0 bg-transparent flex items-center justify-center pointer-events-none z-0">
-        <div className={`w-[500px] h-[500px] rounded-full blur-[140px] opacity-25 bg-gradient-to-tr transition-all duration-1000 ${
-          themeColor === "violet" ? "from-purple-600/30 to-fuchsia-600/5" :
-          themeColor === "crimson" ? "from-rose-600/30 to-orange-600/5" :
-          themeColor === "emerald" ? "from-emerald-600/30 to-teal-600/5" :
-          themeColor === "celestial" ? "from-sky-600/30 to-cyan-600/5" :
-          themeColor === "gold" ? "from-amber-600/30 to-yellow-600/5" :
-          themeColor === "rose" ? "from-rose-600/30 to-pink-600/5" :
-          "from-indigo-600/30 to-cyan-600/5"
-        }`} />
-      </div>
+  const atmosphere = getAtmosphereColors();
 
-      {/* 2. Visual Presence: Reacting Holographic Orb OR Character Videos */}
+  return (
+    <div className="relative w-full h-full flex items-center justify-center overflow-hidden bg-black">
+      {/* 1. Pure black minimalist stage; subtle ambient node kept only for ref compatibility */}
+      <div
+        ref={ambientBacklightRef}
+        className="hidden"
+        aria-hidden="true"
+      />
+
+      {/* 2. Visual Presence: Minimalist White Dot Orb OR Properly Scaled Character Video */}
       {visualizerMode === "orb" ? (
-        <div className="absolute z-10 inset-0 flex items-center justify-center pointer-events-none transition-opacity duration-700 animate-fade-in">
+        <div className="absolute z-10 inset-0 flex items-center justify-center pointer-events-none transition-opacity duration-500 animate-fade-in">
           <ReactingOrb
             session={session}
             state={state}
@@ -313,14 +371,12 @@ export const AddyCoreVisualizer: React.FC<AddyCoreVisualizerProps> = ({
           />
         </div>
       ) : (
-        <div 
+        <div
           id="Addy-animated-presence"
-          className="absolute z-10 w-full h-full flex items-center justify-center pointer-events-auto transition-all duration-700 animate-fade-in"
+          className="relative w-full h-full flex items-center justify-center pointer-events-auto transition-all duration-500 animate-fade-in overflow-hidden z-0 bg-black px-4 py-16"
         >
-          <div className="relative w-full max-w-4xl aspect-[16/9] flex items-center justify-center scale-[0.95] sm:scale-110 select-none pointer-events-none md:max-h-[72vh] max-h-[62vh]">
-            {/* Subtle Outer Ambient Shadow Cast */}
-            <div className="absolute inset-0 rounded-[2.5rem] blur-[30px] opacity-20 bg-cyan-600/15 pointer-events-none mix-blend-screen" />
-
+          {/* Balanced-Scale Character Video Stage (object-contain prevents fullscreen over-zoom/cropping) */}
+          <div className="relative w-full max-w-5xl h-full max-h-[82vh] flex items-center justify-center overflow-hidden select-none pointer-events-none rounded-2xl">
             {/* IDLE VIDEO */}
             <video
               ref={idleVideoRef}
@@ -329,13 +385,9 @@ export const AddyCoreVisualizer: React.FC<AddyCoreVisualizerProps> = ({
               muted
               playsInline
               autoPlay
-              className={`absolute inset-0 w-full h-full object-cover rounded-[2.5rem] transition-opacity duration-700 ease-in-out ${
-                characterState === "idle" ? "opacity-100 z-10 animate-fade-in" : "opacity-0 z-0"
+              className={`absolute inset-0 w-full h-full object-contain object-center transition-opacity duration-500 ease-in-out ${
+                characterState === "idle" ? "opacity-100 z-10 animate-fade-in" : "opacity-0 z-0 pointer-events-none"
               }`}
-              style={{
-                maskImage: "radial-gradient(circle, rgba(0,0,0,1) 55%, rgba(0,0,0,0) 80%)",
-                WebkitMaskImage: "radial-gradient(circle, rgba(0,0,0,1) 55%, rgba(0,0,0,0) 80%)",
-              }}
               onError={() => handleVideoError("idle")}
             />
 
@@ -346,13 +398,9 @@ export const AddyCoreVisualizer: React.FC<AddyCoreVisualizerProps> = ({
               loop
               muted
               playsInline
-              className={`absolute inset-0 w-full h-full object-cover rounded-[2.5rem] transition-opacity duration-700 ease-in-out ${
-                characterState === "thinking" ? "opacity-100 z-10 animate-fade-in" : "opacity-0 z-0"
+              className={`absolute inset-0 w-full h-full object-contain object-center transition-opacity duration-500 ease-in-out ${
+                characterState === "thinking" ? "opacity-100 z-10 animate-fade-in" : "opacity-0 z-0 pointer-events-none"
               }`}
-              style={{
-                maskImage: "radial-gradient(circle, rgba(0,0,0,1) 55%, rgba(0,0,0,0) 80%)",
-                WebkitMaskImage: "radial-gradient(circle, rgba(0,0,0,1) 55%, rgba(0,0,0,0) 80%)",
-              }}
               onError={() => handleVideoError("thinking")}
             />
 
@@ -363,35 +411,31 @@ export const AddyCoreVisualizer: React.FC<AddyCoreVisualizerProps> = ({
               loop
               muted
               playsInline
-              className={`absolute inset-0 w-full h-full object-cover rounded-[2.5rem] transition-opacity duration-700 ease-in-out ${
-                characterState === "talking" ? "opacity-100 z-10 animate-fade-in" : "opacity-0 z-0"
+              className={`absolute inset-0 w-full h-full object-contain object-center transition-opacity duration-500 ease-in-out ${
+                characterState === "talking" ? "opacity-100 z-10 animate-fade-in" : "opacity-0 z-0 pointer-events-none"
               }`}
-              style={{
-                maskImage: "radial-gradient(circle, rgba(0,0,0,1) 55%, rgba(0,0,0,0) 80%)",
-                WebkitMaskImage: "radial-gradient(circle, rgba(0,0,0,1) 55%, rgba(0,0,0,0) 80%)",
-              }}
               onError={() => handleVideoError("talking")}
             />
-
-            {/* Faint cybernetic visual edge grid guard */}
-            <div className="absolute inset-0 rounded-[2.5rem] border border-white/5 pointer-events-none bg-radial-gradient from-transparent to-black/35" />
-
-            {/* Video Placeholder/Fallback Tutorial Overlay if asset files are absent */}
-            {hasError && (
-              <div className="absolute inset-0 flex flex-col items-center justify-center bg-[#05060f]/90 backdrop-blur-md rounded-3xl p-6 text-center z-50 pointer-events-auto border border-white/5 shadow-2xl animate-fade-in">
-                <Sparkles className="text-cyan-400 mb-2 animate-pulse" size={32} />
-                <h3 className="text-sm font-bold tracking-widest font-mono text-white select-none">AWAITING VIDEOS CORES</h3>
-                <p className="text-xs text-slate-400 mt-2 max-w-xs leading-relaxed font-sans">
-                  Please place your character video assets inside the <code className="text-cyan-300 font-mono">/assets</code> directory of your workspace named exactly:
-                </p>
-                <div className="mt-3 space-y-1.5 text-left font-mono text-[10px] text-cyan-200 bg-white/5 px-4 py-2.5 rounded-xl border border-white/5">
-                  <div>• idle.mp4 (State: Idle)</div>
-                  <div>• thinking.mp4 (State: Thinking)</div>
-                  <div>• talking.mp4 (State: Talking)</div>
-                </div>
-              </div>
-            )}
           </div>
+
+          {/* Subtle edge fade into pure black */}
+          <div className="absolute inset-0 bg-[radial-gradient(ellipse_at_center,transparent_62%,#000000_100%)] pointer-events-none z-10" />
+
+          {/* Video Placeholder/Fallback Tutorial Overlay if asset files are absent */}
+          {hasError && (
+            <div className="absolute inset-0 flex flex-col items-center justify-center bg-[#05060f]/90 backdrop-blur-md rounded-3xl p-6 text-center z-50 pointer-events-auto border border-white/5 shadow-2xl animate-fade-in">
+              <Sparkles className="text-cyan-400 mb-2 animate-pulse" size={32} />
+              <h3 className="text-sm font-bold tracking-widest font-mono text-white select-none">AWAITING VIDEOS CORES</h3>
+              <p className="text-xs text-slate-400 mt-2 max-w-xs leading-relaxed font-sans">
+                Please place your character video assets inside the <code className="text-cyan-300 font-mono">/assets</code> directory of your workspace named exactly:
+              </p>
+              <div className="mt-3 space-y-1.5 text-left font-mono text-[10px] text-cyan-200 bg-white/5 px-4 py-2.5 rounded-xl border border-white/5">
+                <div>• idle.mp4 (State: Idle)</div>
+                <div>• thinking.mp4 (State: Thinking)</div>
+                <div>• talking.mp4 (State: Talking)</div>
+              </div>
+            </div>
+          )}
         </div>
       )}
 

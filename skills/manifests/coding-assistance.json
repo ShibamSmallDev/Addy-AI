@@ -1,0 +1,9 @@
+{
+  "id": "coding-assistance",
+  "version": "1.0.0",
+  "name": "Coding Assistance",
+  "description": "Create, edit, and run code files locally.",
+  "instructions": "Use createPythonFile, writeCodeFile, runPythonScript, createProjectFolder for coding tasks.",
+  "requiredTools": ["createPythonFile", "writeCodeFile", "runPythonScript", "createProjectFolder", "readFile"],
+  "requiredPermissions": ["FILE_WRITE", "FILE_READ", "TERMINAL_EXECUTE"]
+}

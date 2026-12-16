@@ -12,7 +12,10 @@ function resolveOpenCodeBinary(): string[] {
     ? path.join(process.env.APPDATA, 'npm')
     : path.join(process.env.HOME || '', '.npm');
   candidates.push(path.join(npmPrefix, 'node_modules', 'opencode-ai', 'bin', 'opencode.exe'));
+  candidates.push(path.join(npmPrefix, 'node_modules', 'opencode-windows-x64', 'bin', 'opencode.exe'));
+  candidates.push(path.join(npmPrefix, 'opencode.cmd'));
   candidates.push('opencode.exe');
+  candidates.push('opencode.cmd');
   candidates.push('opencode');
   const existing = candidates.filter((c) => !path.isAbsolute(c) || fs.existsSync(c));
   return existing.length > 0 ? existing : ['opencode'];
@@ -80,7 +83,8 @@ export class OpenCodeProcessManager extends EventEmitter {
       const attempt = (index: number): void => {
         const binary = binaries[index];
         console.log(`[OpenCode] Starting server on ${serverUrl} (${binary})...`);
-        const child = spawn(binary, ['serve'], options);
+        const isCmd = process.platform === 'win32' && binary.toLowerCase().endsWith('.cmd');
+        const child = spawn(binary, ['serve'], { ...options, shell: isCmd });
 
         child.once('error', (err: NodeJS.ErrnoException) => {
           if (err.code === 'ENOENT' && index + 1 < binaries.length) {

@@ -1,0 +1,9 @@
+{
+  "id": "screenshot-analysis",
+  "version": "1.0.0",
+  "name": "Screenshot Analysis",
+  "description": "Capture and analyze screen content via OCR.",
+  "instructions": "Use takeScreenshot, analyzeScreenshot, readScreen, saveScreenshot.",
+  "requiredTools": ["takeScreenshot", "analyzeScreenshot", "readScreen", "saveScreenshot"],
+  "requiredPermissions": ["DESKTOP_CONTROL"]
+}

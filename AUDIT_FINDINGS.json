@@ -1,0 +1,31 @@
+{
+  "auditDate": "2026-11-17",
+  "head": "1098a07ba48839d0e2db1f138ea499166473ff00",
+  "branch": "main",
+  "summary": {
+    "totalFindings": 13,
+    "bySeverity": { "CRITICAL": 0, "HIGH": 4, "MEDIUM": 5, "LOW": 4, "INFORMATIONAL": 0 }
+  },
+  "findings": [
+    { "id": "F1", "severity": "HIGH", "location": "package.json:4,57", "issue": "Duplicate \"description\" key", "evidence": "esbuild build warning: duplicate-object-key", "impact": "Build warning; second value silently wins", "recommendation": "Remove the duplicate key", "safeToFixAutomatically": true },
+    { "id": "F2", "severity": "HIGH", "location": "package-lock.json (root)", "issue": "Lockfile out of sync with package.json", "evidence": "npm ci --dry-run plans removals of stale deps; react ^19.0.1 vs ^19.2.1", "impact": "Clean installs may remove needed packages", "recommendation": "Reconcile lockfile; select one react version", "safeToFixAutomatically": false },
+    { "id": "F3", "severity": "HIGH", "location": "agent_build/** (tracked)", "issue": "PyInstaller build artifacts committed", "evidence": "git ls-files agent_build/** includes .exe/.pkg", "impact": "Repository bloat; reproducible build output in history", "recommendation": "Remove tracked artifacts; add to .gitignore", "safeToFixAutomatically": false },
+    { "id": "F4", "severity": "HIGH", "location": ".claude/settings.local.json", "issue": "Machine-specific settings tracked", "evidence": "git ls-files shows it tracked", "impact": "Leaks local paths/settings", "recommendation": "Untrack and gitignore", "safeToFixAutomatically": false },
+    { "id": "F5", "severity": "MEDIUM", "location": "index.html, electron/main.cjs", "issue": "No CSP and no will-navigate guard", "evidence": "grep found no Content-Security-Policy; main.cjs has setWindowOpenHandler but no will-navigate", "impact": "Electron renderer hardening gap", "recommendation": "Add CSP meta and will-navigate restriction", "safeToFixAutomatically": false },
+    { "id": "F6", "severity": "MEDIUM", "location": "electron/main.cjs:190-191", "issue": "sandbox not explicitly set (relies on default)", "evidence": "webPreferences lists contextIsolation/nodeIntegration only", "impact": "Ambiguous hardening posture", "recommendation": "Set sandbox: true explicitly", "safeToFixAutomatically": true },
+    { "id": "F7", "severity": "MEDIUM", "location": "server.ts (4048 lines)", "issue": "Single hotspot file mixing routes, agent loop, sidecar lifecycle, WS", "evidence": "wc -l 4048; 69 HTTP routes", "impact": "High change risk; hard to review", "recommendation": "Split by domain in a dedicated refactor task", "safeToFixAutomatically": false },
+    { "id": "F8", "severity": "MEDIUM", "location": "desktop_agent/ (no tests)", "issue": "Python sidecar has zero tests", "evidence": "no test_*.py outside node_modules", "impact": "OCR/browser/fallback chains untested", "recommendation": "Add Python test harness (pytest)", "safeToFixAutomatically": false },
+    { "id": "F9", "severity": "MEDIUM", "location": "execution/permission-service.ts", "issue": "Missing permission categories (browser nav/form submit, messages/email, purchases, power) and no audit log/approval UI", "evidence": "PermissionCategory enum has 13 values; roadmap wants 18", "impact": "Incomplete unified permission policy", "recommendation": "Extend categories + audit log in Phase 3", "safeToFixAutomatically": false },
+    { "id": "F10", "severity": "LOW", "location": "TODO.md, TODO_3D_MODEL.md", "issue": "Stale references to removed avatar modules", "evidence": "docs reference deleted src/avatar/*", "impact": "Documentation drift", "recommendation": "Update or remove stale docs", "safeToFixAutomatically": true },
+    { "id": "F11", "severity": "LOW", "location": "src/lib/desktop/DesktopDispatcher.ts", "issue": "Frontend permission system duplicates backend DefaultPermissionService (different layer)", "evidence": "DesktopDispatcher has its own grantPermission/TTL", "impact": "Two permission models; potential inconsistency", "recommendation": "Document boundary; align semantics in Phase 3", "safeToFixAutomatically": false },
+    { "id": "F12", "severity": "LOW", "location": "dist/ assets", "issue": "Frontend bundle 521.9 kB (chunk >500 kB)", "evidence": "vite build warning", "impact": "Performance; not blocking", "recommendation": "Code-split if needed", "safeToFixAutomatically": false },
+    { "id": "F13", "severity": "LOW", "location": ".github/ (absent)", "issue": "No CI workflows", "evidence": "no .github directory", "impact": "Regressions can ship silently", "recommendation": "Add GitHub Actions per roadmap §14", "safeToFixAutomatically": false }
+  ],
+  "cleanupCandidates": "see AUDIT_CLEANUP_CANDIDATES.md",
+  "testResults": {
+    "lint": "PASS (exit 0)",
+    "tests": "155/155 PASS",
+    "build": "PASS (only D8 warning)",
+    "python": "not re-run this audit (last verified PASS)"
+  }
+}

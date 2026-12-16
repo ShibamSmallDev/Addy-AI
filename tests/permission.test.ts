@@ -1,5 +1,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
 import { DefaultPermissionService } from '../execution/permission-service';
 import { PermissionRequest } from '../execution/types';
 
@@ -91,6 +94,17 @@ test('permission: safe terminal commands are allowed', async () => {
   assert.equal(result.decision, 'ALLOW');
 });
 
+test('permission: durable grant store persists across instances', async () => {
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'addy-perm-'))
+  const storePath = path.join(tmp, 'grants.json')
+  const svc1 = new DefaultPermissionService(['C:\\workspace'], storePath)
+  const req = { category: 'FILE_WRITE' as const, operation: 'write', resource: 'C:\\workspace\\a.txt', details: {} }
+  svc1.grantApproval(req, 'session')
+  // new instance loads from disk
+  const svc2 = new DefaultPermissionService(['C:\\workspace'], storePath)
+  const r = await svc2.checkPermission(req)
+  assert.equal(r.decision, 'ALLOW')
+})
 test('permission: FILE_WRITE inside trusted workspace is ASK by default', async () => {
   const svc = new DefaultPermissionService(['C:\\workspace']);
   const result = await svc.checkPermission({

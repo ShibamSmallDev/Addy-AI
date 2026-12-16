@@ -1,0 +1,9 @@
+{
+  "id": "opencode-execution",
+  "version": "1.0.0",
+  "name": "OpenCode Execution",
+  "description": "Delegate coding tasks to the OpenCode execution engine.",
+  "instructions": "Use execution_start, execution_status, execution_inspect, execution_cancel.",
+  "requiredTools": ["execution_start", "execution_status", "execution_inspect", "execution_cancel"],
+  "requiredPermissions": ["FILE_WRITE", "TERMINAL_EXECUTE"]
+}

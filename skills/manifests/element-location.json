@@ -1,0 +1,9 @@
+{
+  "id": "element-location",
+  "version": "1.0.0",
+  "name": "Element Location",
+  "description": "Locate UI elements on screen for native desktop apps.",
+  "instructions": "Use locateElement, getScreenElements for native desktop app automation.",
+  "requiredTools": ["locateElement", "getScreenElements"],
+  "requiredPermissions": ["DESKTOP_CONTROL"]
+}

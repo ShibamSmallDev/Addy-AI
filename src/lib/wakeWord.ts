@@ -293,14 +293,21 @@ export class AddyWakeWordDetector {
         if (err === "no-speech" || err === "aborted") return;
         this.consecutiveErrors++;
         console.warn("[wakeWord] error:", err);
-        this.setState("error");
+        // Avoid standby/listening UI jitter on single transient errors; only surface error after repeated failures.
+        if (this.consecutiveErrors >= 3) {
+          this.setState("error");
+        }
       };
 
       rec.onend = () => {
         this.active = false;
         this.clearPreemptiveRestart();
         if (!this.intended) return;
-        this.restartTimer = setTimeout(() => this.launch(), 100);
+        const delay =
+          this.consecutiveErrors > 0
+            ? Math.min(5000, 250 * Math.pow(2, this.consecutiveErrors - 1))
+            : 150;
+        this.restartTimer = setTimeout(() => this.launch(), delay);
       };
 
       this.recognition = rec;

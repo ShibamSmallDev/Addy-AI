@@ -1,0 +1,9 @@
+{
+  "id": "internet-reading",
+  "version": "1.0.0",
+  "name": "Internet Reading",
+  "description": "Read and extract content from web pages and feeds.",
+  "instructions": "Use readWebpage, webSearch, readRSS, youtubeTranscript for internet reading.",
+  "requiredTools": ["readWebpage", "webSearch", "readRSS", "youtubeTranscript", "youtubeSearch"],
+  "requiredPermissions": ["NETWORK", "BROWSER_NAVIGATE"]
+}

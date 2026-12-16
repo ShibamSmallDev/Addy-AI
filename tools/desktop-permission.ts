@@ -19,6 +19,17 @@ const FILE_DELETE_TOOLS = new Set(['deleteFile']);
 
 const TERMINAL_TOOLS = new Set(['runPythonScript']);
 
+const BROWSER_NAVIGATE_TOOLS = new Set([
+  'desktopBrowserOpen','desktopBrowserNavigate','desktopBrowserOpenTab','desktopBrowserCloseTab','desktopBrowserSearch',
+  'desktopBrowserGoBack','desktopBrowserGoForward','desktopBrowserScroll','desktopBrowserConnectCdp',
+  'desktopBrowserGetSemanticTree','desktopBrowserScreenshot','desktopBrowserExtractText',
+  'browserOpen','browserNavigate','browserSearch','browserClick','browserType','browserScroll','browserGoBack',
+  'openWebsite','searchWeb','searchGoogle','searchYouTube','searchGitHub','openApplication','openFolder',
+]);
+const BROWSER_FORM_TOOLS = new Set(['desktopBrowserFillForm','desktopBrowserType','desktopBrowserClick']);
+const MESSAGE_TOOLS = new Set(['checkEmails','configureEmail','checkWhatsAppMessages','socialDiscordWebhookSend','socialPostDraft','speakText','showDesktopNotification']);
+const POWER_TOOLS = new Set(['requestPowerAction','executePowerAction','enableAutoStart','disableAutoStart','getAutoStartStatus']);
+
 export function desktopPermissionFor(tool: string, args: Record<string, unknown> = {}): DesktopPermission | null {
   if (!DESKTOP_TOOLS.has(tool)) return null;
   if (FILE_READ_TOOLS.has(tool)) {
@@ -38,8 +49,14 @@ export function desktopPermissionFor(tool: string, args: Record<string, unknown>
     const p = (args.path) as string | undefined;
     return { category: 'TERMINAL_EXECUTE', resource: 'terminal', operation: p ? `python ${p}` : 'python' };
   }
-  // Power / auto-start / system settings keep their own confirmation gate in the
-  // Python sidecar; permission category is DESKTOP_CONTROL (ALLOW by default).
+  // Power actions -> POWER_ACTION (ASK by default; Python two-step token still gates).
+  if (POWER_TOOLS.has(tool)) return { category: 'POWER_ACTION', resource: tool, operation: tool };
+  // Browser navigation vs form submission.
+  if (BROWSER_FORM_TOOLS.has(tool)) return { category: 'BROWSER_FORM_SUBMIT', resource: tool, operation: tool };
+  if (BROWSER_NAVIGATE_TOOLS.has(tool)) return { category: 'BROWSER_NAVIGATE', resource: tool, operation: tool };
+  // Messaging / email / social.
+  if (MESSAGE_TOOLS.has(tool)) return { category: 'MESSAGE_SEND', resource: tool, operation: tool };
+  // Power / auto-start / system settings keep their own confirmation gate...
   return { category: 'DESKTOP_CONTROL', resource: tool, operation: tool };
 }
 

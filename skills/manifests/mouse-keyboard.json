@@ -1,0 +1,9 @@
+{
+  "id": "mouse-keyboard",
+  "version": "1.0.0",
+  "name": "Mouse and Keyboard Control",
+  "description": "Hardware mouse and keyboard automation.",
+  "instructions": "Use mouse*, typeText, pressKey, pressKeyCombination, keyboardMacro for input automation.",
+  "requiredTools": ["mouseMove", "mouseClick", "mouseScroll", "mouseDrag", "typeText", "pressKey", "pressKeyCombination"],
+  "requiredPermissions": ["DESKTOP_CONTROL"]
+}

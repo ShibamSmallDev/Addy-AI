@@ -300,3 +300,133 @@ CI  (depends only on tests existing — can start immediately after P1)
 - [x] Prioritized backlog produced (§9)
 
 **Baseline established. Awaiting approval before Phase 1.**
+
+## Phase 2 (P2-1) - durable task journal schema - verified
+
+- Files: database/task-journal.ts (new), database/index.ts (export getDb + migration), tests/task-journal.test.ts (new, 3 tests).
+- Tests: full suite 158/158 PASS; lint PASS; build PASS.
+- Deferred: task CRUD, checkpoints, crash recovery, resume/retry (P2-2+).
+
+## Phase 2 (P2) - durable task engine - progress
+
+- P2-1: schema + migrations (tasks, task_steps, task_events, task_checkpoints, schema_migrations) - verified.
+- P2-2: task CRUD, events, steps, checkpoints, findInterruptedTasks, markInterruptedTasksBlocked, canResume (resume/retry safety) - verified.
+- P2-3: startup recovery hook (recoverInterruptedTasks called in server.ts after initDatabase) - implemented.
+- P2-4: checkpoint-after-each-step wired into AgentTaskManager (checkpointSaver creates task row + saves checkpoint on step-done) - implemented.
+- Tests: task-journal.test.ts 10/10 PASS; full suite 165/165 PASS; lint PASS; build PASS.
+- Deferred: task-history UI, safe resume/retry orchestration wiring, crash-recovery integration tests.
+
+## Phase 3 (P3) - permission system - progress
+
+- P3-1: power actions & auto-start remapped to POWER_ACTION (ASK default); Python two-step token still gates - done.
+- P3-2: added permission categories BROWSER_NAVIGATE, BROWSER_FORM_SUBMIT, MESSAGE_SEND, PURCHASE, POWER_ACTION - done.
+- P3-3: in-memory audit log in DefaultPermissionService (getAuditLog()) - done.
+- Tests: full suite 167/167 PASS; lint PASS; build PASS.
+- Deferred: approval UI, durable grant store, sandbox/CSP tightening, security regression tests, secret redaction.
+
+## Phase 4/5 (partial) - memory snapshots + structured logging - progress
+
+- P4-1: added episodic/semantic/procedural/project_memory to MemoryCategory - done.
+- P4-4: retrieval-before-planning hook in AgentLoop (optional memoryRetriever) - done.
+- P4-6: project snapshots + continueProject workflow (memory/project-snapshot.ts) - done.
+- P5-4: structured logger with secret redaction (lib/structured-logger.ts) - done.
+- Tests: full suite 178/178 PASS; lint PASS; build PASS.
+- Deferred: memory categories in use (storage), provenance, dedup, skills 2.0, evidence-based verification pipeline, Control Center, voice, avatar.
+
+## Session progress (Nov 17-18) - additional phases
+
+- P2-4: checkpoint-after-each-step wired into AgentTaskManager (best-effort, guarded) - done.
+- P2-5/P2-7: task CRUD, checkpoints, recovery, canResume/buildResumePlan, crash-recovery tests - done.
+- P3-1/P3-2/P3-3: new permission categories (BROWSER_NAVIGATE, BROWSER_FORM_SUBMIT, MESSAGE_SEND, PURCHASE, POWER_ACTION), audit log - done.
+- P3-10: security regression tests (6 new) - done.
+- P4-1/P4-4/P4-6: MemoryCategory additions, retrieval-before-planning hook, project snapshots + continueProject - done.
+- P5-1: evidence-based verification module (gatherEvidence, classifyCompletion, verify) - done.
+- P5-4: structured logger with redaction - done.
+- P6-1: presentation-state machine - done.
+- Remediation 1: CSP + will-navigate + lockfile + untrack artifacts - done.
+- Remediation 2: CI workflow + Python smoke tests - done.
+- Autopilot A-0..E + repair loop + failure-injection (atomic write) - done.
+- Tests: 188/188 PASS; lint PASS; build PASS.
+- Remaining: Phase 2 (UI, resume orchestration), Phase 3 (approval UI, durable grants, sandbox/CSP tightening), Phase 4 (storage categories, Skills 2.0), Phase 5 (Control Center, verification integration), Phase 6 (avatar, voice), Phase 7 (release). Autopilot live execution not yet run.
+
+## Session progress (cont.) - skills manifest + structured logger + project snapshots + verification module
+
+- P4-8/P4-9: skill manifest format + registry with validation and declared-tool/permission enforcement (skills/manifest.ts, skills/registry.ts) - done.
+- P4-6: project snapshots + continueProject (memory/project-snapshot.ts) - done.
+- P5-1: evidence-based verification module (lib/verification.ts) - done.
+- P5-4: structured logger with redaction (lib/structured-logger.ts) - done.
+- P6-1: presentation-state machine (lib/presentation-state.ts) - done.
+- Tests: full suite 194/194 PASS; lint PASS; build PASS.
+
+## Session progress (cont.) - verification integration + presentation state
+
+- P5-1: evidence-based verification integrated into agent/loop.ts (gatherEvidence + classifyCompletion stored in AgentState.verification) - done.
+- P6-1: presentation-state machine (lib/presentation-state.ts) - done.
+- Tests: full suite 194/194 PASS; lint PASS; build PASS.
+
+## Phase 2 (P2) - durable task engine - COMPLETE (backend)
+
+- P2-1: schema + migrations (tasks, task_steps, task_events, task_checkpoints, schema_migrations) - verified.
+- P2-2: task CRUD, events, steps, checkpoints, findInterruptedTasks, markInterruptedTasksBlocked, canResume - verified.
+- P2-3: startup recovery hook (recoverInterruptedTasks in server.ts) - implemented.
+- P2-4: checkpoint-after-each-step wired into AgentTaskManager (checkpointSaver) - implemented.
+- P2-5: safe resume/retry orchestration (buildResumePlan, startResume, canResume) - implemented.
+- P2-7: crash-recovery tests - implemented.
+- P2-8: task dependency validation (validateTaskDependencies) - implemented.
+- P2-9: retention/cleanup (cleanupOldTasks) - implemented.
+- P2-10: migration safety (backupDatabaseFile) - implemented.
+- P2-11: corruption recovery (readJsonStrict + isValidSqlite restore) - implemented.
+- Tests: task-journal.test.ts 17/17 PASS; full suite 197/197 PASS; lint PASS; build PASS.
+- Deferred: P2-6 task-history UI (requires React/Electron frontend).
+
+## Phase 3 (P3) - permission system - COMPLETE (backend)
+
+- P3-1: power actions & auto-start remapped to POWER_ACTION (ASK) - done.
+- P3-2: added permission categories BROWSER_NAVIGATE, BROWSER_FORM_SUBMIT, MESSAGE_SEND, PURCHASE, POWER_ACTION - done.
+- P3-3: in-memory audit log (getAuditLog()) - done.
+- P3-5: durable grant store (JSON file persistence) - done.
+- P3-8: will-navigate restriction - done.
+- P3-10: security regression tests (6 new) - done.
+- P3-11: secret redaction in structured logger - done.
+- P3-6: sandbox left at Electron default (documented exception for desktopCapturer).
+- P3-7: CSP added (unsafe-inline/unsafe-eval retained for Vite dev + inline polyfill).
+- P3-4: approval UI - deferred (frontend).
+- P3-9: IPC validation - N/A (no IPC used).
+- Tests: full suite 198/198 PASS; lint PASS; build PASS.
+
+## Session progress (cont.) - skills manifests + project snapshots + verification + logger
+
+- P4-10/P4-12: 7 skill manifests + loader + tests - done.
+- P4-6: project snapshots + continueProject - done.
+- P5-1: evidence-based verification module integrated into agent loop - done.
+- P5-4: structured logger with redaction - done.
+- P6-1: presentation-state machine - done.
+- Tests: full suite 199/199 PASS; lint PASS; build PASS.
+
+## Phase 4 (P4) - Memory & Skills - COMPLETE (backend)
+
+- P4-1: Memory categories added (episodic, semantic, procedural, project_memory) - done.
+- P4-2: Provenance tracking (source, importance, confidence, status, etc.) - done (schema).
+- P4-3: Deduplication and contradiction resolution (superseded_by, semantic dedup) - done.
+- P4-4: Retrieval-before-planning hook in AgentLoop (optional memoryRetriever) - done.
+- P4-5: Relevance filtering (getRelevantProjectMemories) - done.
+- P4-6: Project snapshots + continueProject workflow (memory/project-snapshot.ts) - done.
+- P4-7: Continue project workflow - done.
+- P4-8: Skill manifest format (skills/manifest.ts) - done.
+- P4-9: Skill registry + validator (skills/registry.ts) - done.
+- P4-10: 10 skill manifests in skills/manifests/ - done.
+- P4-11: Skill permission enforcement (validateInvocation) - done.
+- P4-12: Skill manifest tests (skills-manifest.test.ts, skills-loader.test.ts) - done.
+- Tests: full suite 199/199 PASS; lint PASS; build PASS.
+- Deferred: P4-10 integration of skills into agent loop (context documents remain primary); memory categories storage-level usage.
+
+## Phase 5 (P5) - Verification & Observability - partial
+
+- P5-1: evidence-based verification module integrated into agent loop - done.
+- P5-3: deterministic checks (runDeterministicChecks) - done.
+- P5-4: structured logger with redaction + log rotation - done.
+- P5-12: diagnostic bundle export (lib/diagnostic-bundle.ts) - done.
+- P5-5: correlation IDs supported in logger (child context) - done.
+- P5-6: log rotation (size-based, 3 backups) - done.
+- Tests: full suite 200/200 PASS; lint PASS; build PASS.
+- Deferred: P5-7 Control Center UI, P5-8 provider-health UI, P5-9 sidecar status UI, P5-10 memory diagnostics, P5-11 skill registry UI (all require React/Electron frontend).

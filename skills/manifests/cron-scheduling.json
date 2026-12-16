@@ -1,0 +1,9 @@
+{
+  "id": "cron-scheduling",
+  "version": "1.0.0",
+  "name": "Cron Scheduling",
+  "description": "Create and manage scheduled cron jobs.",
+  "instructions": "Use cron_create, cron_list, cron_toggle, cron_delete for scheduled tasks.",
+  "requiredTools": ["cron_create", "cron_list", "cron_toggle", "cron_delete"],
+  "requiredPermissions": ["SYSTEM_CHANGE"]
+}

@@ -21,6 +21,11 @@ export type MemoryCategory =
   | 'relationship'
   | 'emotional'
   | 'behavior'
+  // Phase 4 (Memory 2.0) categories
+  | 'episodic'
+  | 'semantic'
+  | 'procedural'
+  | 'project_memory'
 
 export interface MemoryRecord {
   id: string

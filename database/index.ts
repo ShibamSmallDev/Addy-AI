@@ -52,23 +52,13 @@ export async function initDatabase(dataDir?: string): Promise<void> {
 
   db.run('PRAGMA foreign_keys = ON')
   exec(SCHEMA)
-  try { db.run('ALTER TABLE memories ADD COLUMN project_path TEXT DEFAULT \'\'') } catch {}
-  try { db.run('ALTER TABLE memories ADD COLUMN pinned INTEGER DEFAULT 0') } catch {}
-  try { db.run('CREATE INDEX IF NOT EXISTS idx_memories_project ON memories(project_path)') } catch {}
-  try { db.run('ALTER TABLE messages ADD COLUMN preferredProvider TEXT') } catch {}
-  try { db.run('ALTER TABLE messages ADD COLUMN executionProvider TEXT') } catch {}
-  try { db.run('ALTER TABLE messages ADD COLUMN model TEXT') } catch {}
-  try { db.run('ALTER TABLE messages ADD COLUMN modelSource TEXT') } catch {}
-  try { db.run('ALTER TABLE messages ADD COLUMN pinned INTEGER DEFAULT 0') } catch {}
-  try { db.run('ALTER TABLE memories ADD COLUMN embedding BLOB DEFAULT NULL') } catch {}
-  try { db.run("ALTER TABLE memories ADD COLUMN source TEXT DEFAULT 'agent_inference'") } catch {}
-  try { db.run("ALTER TABLE memories ADD COLUMN status TEXT DEFAULT 'active'") } catch {}
-  try { db.run("ALTER TABLE memories ADD COLUMN importance REAL DEFAULT 0.5") } catch {}
-  try { db.run("ALTER TABLE memories ADD COLUMN confidence REAL DEFAULT 0.8") } catch {}
-  try { db.run("ALTER TABLE memories ADD COLUMN last_verified_at INTEGER DEFAULT NULL") } catch {}
-  try { db.run("ALTER TABLE memories ADD COLUMN superseded_by TEXT DEFAULT NULL") } catch {}
-  try { db.run("CREATE INDEX IF NOT EXISTS idx_memories_status ON memories(status)") } catch {}
-  try { db.run("CREATE INDEX IF NOT EXISTS idx_memories_category ON memories(category)") } catch {}
+  // Phase 2 durable task journal (migration v1+)
+  try {
+    const { applyTaskJournalMigrations } = await import('./task-journal')
+    applyTaskJournalMigrations()
+  } catch (e) {
+    console.warn('[Database] task-journal migration failed:', e)
+  }
 
   saveDb()
 
@@ -94,7 +84,7 @@ export function run(sql: string, params?: any[]) {
   getDb().run(sql, params)
 }
 
-function getDb(): any {
+export function getDb(): any {
   if (!db) throw new Error('Database not initialized. Call initDatabase() first.')
   return db
 }
@@ -177,7 +167,6 @@ export function saveConversation(id: string, messages: Message[]) {
 
     run('DELETE FROM messages WHERE conversation_id = ?', [id])
     for (const msg of messages) {
-      // Dialogue roles are 'user' | 'Addy'; persist Addy as assistant (schema CHECK)
       const role = msg.role === 'user' ? 'user' : 'assistant'
       run(
         'INSERT INTO messages (id, conversation_id, role, content, timestamp, preferredProvider, executionProvider, model, modelSource, pinned) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
@@ -254,4 +243,14 @@ export function getSetting(key: string): string | null {
 export function setSetting(key: string, value: string) {
   run('INSERT OR REPLACE INTO settings (key, value) VALUES (?, ?)', [key, value])
   saveDb()
+}
+
+export async function recoverInterruptedTasks(): Promise<number> {
+  try {
+    const { markInterruptedTasksBlocked } = await import('./task-journal');
+    return markInterruptedTasksBlocked();
+  } catch (e) {
+    console.warn('[Database] task recovery failed:', e);
+    return 0;
+  }
 }

@@ -44,7 +44,8 @@ import {
   recordUserActivity,
 } from "./server_proactive";
 import { learnFromExchange } from "./server_skills";
-import { initDatabase, getAllConversations, getConversation, saveConversation, deleteConversation, updateConversationTitle } from "./database";
+import { initDatabase, getAllConversations, getConversation, saveConversation, deleteConversation, updateConversationTitle, recoverInterruptedTasks } from "./database";
+import { createTask, saveCheckpoint, getTask } from "./database/task-journal";
 import {
   initPhaseX, createSession, getOrCreateActiveSession, getSession, listSessions, searchSessions,
   closeSession, logMessage, getSessionMessages, getRecentSessionMessages, logToolCall,
@@ -536,6 +537,8 @@ async function startServer() {
   try {
     await initDatabase(DATA_DIR);
     console.log("[DB] SQLite database initialized in", DATA_DIR);
+    const recovered = await recoverInterruptedTasks();
+    if (recovered > 0) console.log(`[DB] Marked ${recovered} interrupted task(s) as blocked (not completed).`);
 
     // Initialize Phase X persistent memory subsystem
     initPhaseX();
@@ -597,7 +600,13 @@ async function startServer() {
 
   // Track active agent loops
   // OpenCode execution engine (Phase 1)
-  permissionService = new DefaultPermissionService([process.cwd()]);
+  const homeDir = process.env.USERPROFILE || process.env.HOME || process.cwd();
+  permissionService = new DefaultPermissionService([
+    process.cwd(),
+    path.join(homeDir, 'Desktop'),
+    path.join(homeDir, 'Documents'),
+    path.join(homeDir, 'Downloads'),
+  ]);
   const executionService = new OpenCodeExecutionService(undefined, undefined, permissionService);
   const mcpService = new McpService(executionService.adapter, permissionService);
   const codeIntelligence = new CodeIntelligenceService(executionService.adapter);
@@ -620,8 +629,6 @@ async function startServer() {
   const agentTaskManager = new AgentTaskManager(
     async (tool, args, signal) => {
       const result = await callDesktopAgent(tool, args, signal);
-      // P1-3: propagate the explicit outcome + operation ID so the loop can
-      // refuse to re-run operations whose execution status is unknown.
       return result.ok
         ? { success: true, data: result }
         : { success: false, error: result.error || "Tool failed", outcome: result.outcome, opId: result.opId };
@@ -644,6 +651,13 @@ async function startServer() {
           /* voice injection is best-effort */
         }
       }
+    },
+    undefined,
+    (taskId, stepIndex, inputSummary, output) => {
+      try {
+        if (!getTask(taskId)) createTask(taskId, taskId, 'autonomous task', 'normal');
+        saveCheckpoint({ taskId, stepIndex, inputSummary, outputSummary: typeof output === 'string' ? output : JSON.stringify(output)?.slice(0, 500), verification: 'step-done' });
+      } catch { /* best-effort */ }
     }
   );
 
@@ -1736,8 +1750,18 @@ async function startServer() {
   });
 
   // Text-only chat (no audio). Used by the TextChatPanel.
-  // Tries multiple models in sequence if the primary one fails.
-  const TEXT_CHAT_MODELS = ['gemini-3.5-flash', 'gemini-flash-latest', 'gemini-3.6-flash', 'gemini-flash-lite-latest', 'gemini-3.5-flash-lite'];
+  // Tries latest models first, with emergency fallbacks to high-headroom Flash-Lite models.
+  const TEXT_CHAT_MODELS = [
+    'gemini-4-hydrogen',
+    'gemini-3.8-flash',
+    'gemini-3.6-flash',
+    'gemini-3.5-flash',
+    'gemini-flash-latest',
+    'gemini-3.1-flash-lite',
+    'gemini-3.5-flash-lite',
+    'gemini-2.5-flash-lite',
+    'gemini-flash-lite-latest',
+  ];
   app.post("/api/chat/text", async (req, res) => {
     const apiKey = getGeminiApiKey();
     if (!apiKey) {
@@ -2454,6 +2478,7 @@ async function startServer() {
         : "Cursor position: unknown (desktop agent may be offline).";
       finalInstructions += `\n\n[DESKTOP STATE] ${mouseCtx}`;
       finalInstructions += `\n\n[VOICE & PRONUNCIATION DIRECTIVE]
+- LANGUAGE LOCK: Always respond in English (or Bengali ONLY if the user explicitly speaks Bengali). NEVER switch to Spanish, Hindi, or any other language even if background noise or short words are misheard.
 - ZERO EMOJI VOCALIZATION: You are communicating via a real-time native audio voice engine. NEVER include Unicode emojis, emoji names (such as 'sparkles', 'cherry blossom', 'sparkling heart', 'heart'), emoticons, or asterisk action tags (*smiles*, *laughs*) in your output.
 - Express all emotion, warmth, and teasing purely through natural spoken English words and vocal inflection.
 
@@ -2521,11 +2546,11 @@ async function startServer() {
       const conversationId = "conv_" + Date.now() + "_" + Math.random().toString(36).slice(2, 8);
       const transcript = createTranscript();
       
-      // Auto-fallback: try multiple Live API models if the primary fails
-      // Prioritize gemini-3.1-flash-live-preview for lowest-latency, instantaneous real-time dialogue
+      // Auto-fallback: try latest Live API models first, then lower-tier fallbacks if rate-limited
       const baseLiveModels = process.env.ADDY_LIVE_MODELS
         ? process.env.ADDY_LIVE_MODELS.split(',')
         : [
+            'gemini-3.8-live',
             'gemini-3.1-flash-live-preview',
             'gemini-2.5-flash-native-audio-latest',
             'gemini-2.5-flash-native-audio-preview-12-2025',
@@ -2545,10 +2570,10 @@ async function startServer() {
             realtimeInputConfig: {
               automaticActivityDetection: {
                 disabled: false,
-                startOfSpeechSensitivity: StartSensitivity.START_SENSITIVITY_HIGH,
-                endOfSpeechSensitivity: EndSensitivity.END_SENSITIVITY_HIGH,
-                prefixPaddingMs: 20,
-                silenceDurationMs: 100,
+                startOfSpeechSensitivity: StartSensitivity.START_SENSITIVITY_LOW,
+                endOfSpeechSensitivity: EndSensitivity.END_SENSITIVITY_LOW,
+                prefixPaddingMs: 40,
+                silenceDurationMs: 400,
               },
             },
             inputAudioTranscription: {},
@@ -2557,7 +2582,7 @@ async function startServer() {
           };
           if (liveModel.includes("3.1")) {
             liveConfig.thinkingConfig = { thinkingLevel: "minimal", includeThoughts: false };
-          } else {
+          } else if (liveModel.includes("2.5")) {
             // Disable thinking budget on 2.5 models to prevent multi-second reasoning pauses
             liveConfig.thinkingConfig = { thinkingBudget: 0, includeThoughts: false };
           }
@@ -2581,13 +2606,13 @@ async function startServer() {
                 },
                 {
                   name: "changeBackground",
-                  description: "Changes the visual theme or atmospheric glow color of Addy's interface.",
+                  description: "Changes the visual theme or atmospheric glow color of Addy's interface. Supports 19+ aesthetic presets or any custom RGB/hex color.",
                   parameters: {
                     type: Type.OBJECT,
                     properties: {
                       color: {
                         type: Type.STRING,
-                        description: "The theme color name (violet, crimson, emerald, celestial, gold, rose, charcoal)"
+                        description: "A theme preset name (e.g. 'rose', 'cyberpunk', 'sunset', 'lavender', 'bubblegum', 'aurora', 'nebula', 'emerald', 'frost', 'celestial', 'violet', 'charcoal', 'gold') or ANY hex code (e.g. '#ff007f', '#00ffcc', '#ec4899')."
                       }
                     },
                     required: ["color"]
@@ -2711,7 +2736,11 @@ async function startServer() {
             }
             
             // User input transcription (user speech text translated by Gemini)
-            const userTextOutput = message.serverContent?.inputTranscription?.text;
+            const rawUserText = message.serverContent?.inputTranscription?.text;
+            // Filter common silence/noise STT hallucinations like "¿Qué?" / "Qué?" / "Gracias."
+            const isNoiseHallucination = (t: string) =>
+              /^[\s.,!?¿¡…\-]*((qu[eé]|gracias|subtitles?\s+by.*|mbc.*)[\s.,!?¿¡]*)+$/i.test(t.trim());
+            const userTextOutput = rawUserText && !isNoiseHallucination(rawUserText) ? rawUserText : "";
             if (userTextOutput) {
               recordUserActivity();
               lastInteractionTime = Date.now();
@@ -2764,7 +2793,8 @@ async function startServer() {
                     logToolCall(phaseXSession.id, fc.name, (fc.args || {}) as Record<string, unknown>, { result: "sleep_mode" }, Date.now() - t0, true);
                     logMessage(phaseXSession.id, "Addy", "Entered sleep mode (dormant; wake word active).");
                   } else if (fc.name === "changeBackground") {
-                    const color = (fc.args as any)?.color?.toLowerCase() || "violet";
+                    const rawColor = (fc.args as any)?.color;
+                    const color = typeof rawColor === "string" ? rawColor.trim() : "rose";
                     clientWs.send(JSON.stringify({ type: "change_theme", color }));
                     functionResponses.push({
                       name: fc.name,
@@ -3034,9 +3064,9 @@ async function startServer() {
 
     startMouseTracking();
 
-    // ── Autonomous Conversation Consciousness Watchdog ──────────────────
-    // Notices silence during active voice sessions and proactively asks
-    // thoughtful, context-aware follow-up questions within configured intervals.
+    // ── Alexa / Gemini-Style Auto-Standby & Consciousness Watchdog ──
+    // Automatically enters dormant standby after silence so Addy ignores speech
+    // until woken again by her wake word ("Babe" / "Addy").
     const startConsciousnessWatchdog = () => {
       if (consciousnessWatchdog) return;
       consciousnessWatchdog = setInterval(async () => {
@@ -3046,17 +3076,21 @@ async function startServer() {
           }
 
           const currentSettings = loadSettingsFile();
-          if (currentSettings.proactiveFollowUps === false) return;
+          const autoStandbySec = Math.max(10, Number(currentSettings.autoStandbySeconds) || 25);
+          const silenceSec = (Date.now() - lastInteractionTime) / 1000;
 
+          if (silenceSec >= autoStandbySec) {
+            console.log(`[Standby] ${Math.round(silenceSec)}s of silence — entering wake-word-only standby.`);
+            isDormant = true;
+            clientWs.send(JSON.stringify({ type: "enter_sleep_mode", reason: "auto_standby" }));
+            return;
+          }
+
+          if (currentSettings.proactiveFollowUps === false) return;
           const intervalSec = Math.max(15, Number(currentSettings.followUpIntervalSeconds) || 45);
           const maxConsecutive = Math.max(1, Number(currentSettings.maxConsecutiveFollowUps) || 1);
-
-          const silenceSec = (Date.now() - lastInteractionTime) / 1000;
           if (silenceSec < intervalSec) return;
-
           if (consecutiveFollowUps >= maxConsecutive) return;
-
-          // Only follow up if there has been past conversation or user activity
           if (dialogueHistory.length === 0 && userMsgCount === 0) return;
 
           console.log(`[Consciousness] Silence of ${Math.round(silenceSec)}s detected. Initiating autonomous follow-up question (attempt ${consecutiveFollowUps + 1}/${maxConsecutive})...`);
@@ -3142,9 +3176,6 @@ STRICT RULE: NEVER output emojis, never say 'sparkles' or emoji names, and never
         const msg = JSON.parse(rawMsg.toString());
         if (msg.audio) {
           isDormant = false;
-          lastInteractionTime = Date.now();
-          consecutiveFollowUps = 0;
-          recordUserActivity();
           session.sendRealtimeInput({
             audio: { data: msg.audio, mimeType: "audio/pcm;rate=16000" }
           });
@@ -3179,6 +3210,23 @@ STRICT RULE: NEVER output emojis, never say 'sparkles' or emoji names, and never
           logMessage(phaseXSession.id, "user", msg.text);
           userMsgCount++;
           if (userMsgCount === 1) autoGenerateTitle(phaseXSession.id, [{ id: "", sessionId: phaseXSession.id, timestamp: Date.now(), role: "user", text: msg.text, toolCalls: [], errors: [], importantDecisions: [], metadata: {} }]);
+        } else if (msg.type === "theme_changed") {
+          const { color, hex, name, r, g, b } = msg;
+          console.log(`[Atmosphere Update] Client updated theme to "${name || color}" (HEX: ${hex}, RGB: ${r}, ${g}, ${b})`);
+          if (session && !isDormant) {
+            try {
+              lastInteractionTime = Date.now();
+              const themeDirective = `[SYSTEM EVENT - VISUAL ATMOSPHERE CHANGE]:
+The user just adjusted your interface theme color to: ${name || color} (Hex: ${hex}, RGB: ${r}, ${g}, ${b}).
+Spontaneously and warmly acknowledge this aesthetic change in ONE short, natural spoken sentence (under 15 words) in your voice persona. Speak directly to the user out loud. Do NOT call any tools and do NOT output emojis.`;
+              session.sendClientContent({
+                turns: [{ role: "user", parts: [{ text: themeDirective }] }],
+                turnComplete: true
+              });
+            } catch (err: any) {
+              console.warn("[Atmosphere Update] Could not notify Live session:", err?.message || err);
+            }
+          }
         }
       } catch (e) {
         console.error("Error editing/forwarding client frame message:", e);

@@ -1,0 +1,9 @@
+{
+  "id": "desktop-files",
+  "version": "1.0.0",
+  "name": "Desktop Files",
+  "description": "File management on the local filesystem.",
+  "instructions": "Use createFile, readFile, renameFile, deleteFile, moveFile, listFiles, searchFiles, openFolder.",
+  "requiredTools": ["createFile", "readFile", "renameFile", "deleteFile", "moveFile", "listFiles", "searchFiles", "openFolder"],
+  "requiredPermissions": ["FILE_READ", "FILE_WRITE", "FILE_DELETE"]
+}

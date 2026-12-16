@@ -7,6 +7,33 @@
   --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, monospace;
 }
 
+/* Browser Surface & Accessibility Baseline */
+::selection {
+  background: rgba(244, 114, 182, 0.32);
+  color: #ffffff;
+}
+
+button:focus-visible,
+input:focus-visible,
+select:focus-visible,
+textarea:focus-visible {
+  outline: 2px solid rgba(255, 255, 255, 0.65);
+  outline-offset: 2px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .animate-float,
+  .animate-pulse-ring,
+  .animate-ping,
+  .animate-pulse,
+  .animate-spin {
+    animation: none !important;
+  }
+  .theme-transition {
+    transition: none !important;
+  }
+}
+
 /* Custom Scrollbars */
 ::-webkit-scrollbar {
   width: 6px;
@@ -23,31 +50,120 @@
   background: rgba(34, 211, 238, 0.4);
 }
 
-/* Glowing Neon Borders & Glassmorphism */
+/* Refined Glassmorphism Tokens */
 .glass-panel {
-  background: rgba(13, 17, 28, 0.72);
-  backdrop-filter: blur(24px) saturate(180%);
-  -webkit-backdrop-filter: blur(24px) saturate(180%);
-  border: 1px solid rgba(255, 255, 255, 0.08);
-  box-shadow: 0 20px 50px rgba(0, 0, 0, 0.5), inset 0 1px 0 rgba(255, 255, 255, 0.1);
+  background: radial-gradient(120% 120% at 50% 0%, rgba(25, 30, 56, 0.7) 0%, rgba(10, 12, 26, 0.82) 100%);
+  backdrop-filter: blur(28px) saturate(190%);
+  -webkit-backdrop-filter: blur(28px) saturate(190%);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  box-shadow: 
+    0 24px 60px rgba(0, 0, 0, 0.65), 
+    inset 0 1px 0 rgba(255, 255, 255, 0.16),
+    inset 0 0 24px rgba(255, 255, 255, 0.02);
 }
 
 .glass-pill {
-  background: rgba(255, 255, 255, 0.04);
-  backdrop-filter: blur(16px);
-  border: 1px solid rgba(255, 255, 255, 0.08);
+  background: rgba(255, 255, 255, 0.06);
+  backdrop-filter: blur(20px) saturate(180%);
+  -webkit-backdrop-filter: blur(20px) saturate(180%);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  box-shadow: 
+    inset 0 1px 0 rgba(255, 255, 255, 0.14),
+    0 8px 20px rgba(0, 0, 0, 0.35);
+}
+
+.glass-panel-elevated {
+  background: radial-gradient(120% 120% at 50% -10%, rgba(35, 42, 78, 0.78) 0%, rgba(12, 14, 30, 0.9) 100%);
+  backdrop-filter: blur(36px) saturate(200%);
+  -webkit-backdrop-filter: blur(36px) saturate(200%);
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  box-shadow: 
+    0 32px 80px rgba(0, 0, 0, 0.75), 
+    inset 0 1px 0 rgba(255, 255, 255, 0.22),
+    inset 0 0 32px rgba(120, 140, 255, 0.06);
 }
 
 .neon-glow-cyan {
-  box-shadow: 0 0 30px rgba(34, 211, 238, 0.25), inset 0 0 15px rgba(34, 211, 238, 0.15);
+  box-shadow: 0 0 35px rgba(34, 211, 238, 0.35), inset 0 0 15px rgba(34, 211, 238, 0.2);
 }
 
 .neon-glow-purple {
-  box-shadow: 0 0 35px rgba(168, 85, 247, 0.3), inset 0 0 15px rgba(168, 85, 247, 0.2);
+  box-shadow: 0 0 40px rgba(168, 85, 247, 0.4), inset 0 0 15px rgba(168, 85, 247, 0.25);
 }
 
 .neon-border-cyan {
-  border-color: rgba(34, 211, 238, 0.6);
+  border-color: rgba(34, 211, 238, 0.7);
+}
+
+/* Deep Cinematic Luxury Atmosphere System */
+.gradient-atmosphere-charcoal {
+  background: 
+    radial-gradient(circle 1200px at 50% -10%, rgba(99, 102, 241, 0.14), transparent 70%),
+    radial-gradient(circle 900px at 85% 15%, rgba(6, 182, 212, 0.09), transparent 60%),
+    radial-gradient(circle 900px at 15% 25%, rgba(139, 92, 246, 0.11), transparent 65%),
+    radial-gradient(ellipse 120% 80% at 50% 40%, rgba(79, 70, 229, 0.08), transparent 75%),
+    linear-gradient(180deg, #0d0f18 0%, #080a11 40%, #040509 100%);
+  background-color: #040509;
+}
+
+.gradient-atmosphere-violet {
+  background: 
+    radial-gradient(circle 1200px at 50% -10%, rgba(147, 51, 234, 0.16), transparent 70%),
+    radial-gradient(circle 900px at 85% 15%, rgba(192, 38, 211, 0.10), transparent 60%),
+    radial-gradient(circle 900px at 15% 25%, rgba(99, 102, 241, 0.12), transparent 65%),
+    radial-gradient(ellipse 120% 80% at 50% 40%, rgba(124, 58, 237, 0.09), transparent 75%),
+    linear-gradient(180deg, #100b20 0%, #0a0715 40%, #04030a 100%);
+  background-color: #04030a;
+}
+
+.gradient-atmosphere-celestial {
+  background: 
+    radial-gradient(circle 1200px at 50% -10%, rgba(14, 165, 233, 0.16), transparent 70%),
+    radial-gradient(circle 900px at 85% 15%, rgba(6, 182, 212, 0.12), transparent 60%),
+    radial-gradient(circle 900px at 15% 25%, rgba(99, 102, 241, 0.10), transparent 65%),
+    radial-gradient(ellipse 120% 80% at 50% 40%, rgba(2, 132, 199, 0.08), transparent 75%),
+    linear-gradient(180deg, #091322 0%, #060d17 40%, #03060c 100%);
+  background-color: #03060c;
+}
+
+.gradient-atmosphere-emerald {
+  background: 
+    radial-gradient(circle 1200px at 50% -10%, rgba(16, 185, 129, 0.15), transparent 70%),
+    radial-gradient(circle 900px at 85% 15%, rgba(20, 184, 166, 0.11), transparent 60%),
+    radial-gradient(circle 900px at 15% 25%, rgba(6, 182, 212, 0.09), transparent 65%),
+    radial-gradient(ellipse 120% 80% at 50% 40%, rgba(5, 150, 105, 0.08), transparent 75%),
+    linear-gradient(180deg, #071512 0%, #040e0c 40%, #020706 100%);
+  background-color: #020706;
+}
+
+.gradient-atmosphere-crimson {
+  background: 
+    radial-gradient(circle 1200px at 50% -10%, rgba(244, 63, 94, 0.15), transparent 70%),
+    radial-gradient(circle 900px at 85% 15%, rgba(239, 68, 68, 0.10), transparent 60%),
+    radial-gradient(circle 900px at 15% 25%, rgba(249, 115, 22, 0.08), transparent 65%),
+    radial-gradient(ellipse 120% 80% at 50% 40%, rgba(190, 18, 60, 0.08), transparent 75%),
+    linear-gradient(180deg, #18080f 0%, #10050a 40%, #080205 100%);
+  background-color: #080205;
+}
+
+.gradient-atmosphere-rose {
+  background: 
+    radial-gradient(circle 1200px at 50% -8%, rgba(244, 114, 182, 0.28), transparent 70%),
+    radial-gradient(circle 900px at 85% 15%, rgba(251, 113, 133, 0.22), transparent 60%),
+    radial-gradient(circle 900px at 15% 25%, rgba(236, 72, 153, 0.24), transparent 65%),
+    radial-gradient(ellipse 120% 80% at 50% 40%, rgba(219, 39, 119, 0.16), transparent 75%),
+    linear-gradient(180deg, #1f071b 0%, #150412 40%, #0a0209 100%);
+  background-color: #0a0209;
+}
+
+.gradient-atmosphere-gold {
+  background: 
+    radial-gradient(circle 1200px at 50% -10%, rgba(245, 158, 11, 0.14), transparent 70%),
+    radial-gradient(circle 900px at 85% 15%, rgba(234, 179, 8, 0.10), transparent 60%),
+    radial-gradient(circle 900px at 15% 25%, rgba(249, 115, 22, 0.08), transparent 65%),
+    radial-gradient(ellipse 120% 80% at 50% 40%, rgba(180, 83, 9, 0.07), transparent 75%),
+    linear-gradient(180deg, #150e04 0%, #0e0902 40%, #070401 100%);
+  background-color: #070401;
 }
 
 .theme-transition {
