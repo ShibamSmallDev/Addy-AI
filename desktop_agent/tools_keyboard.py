@@ -347,6 +347,12 @@ def inject_text(args: Dict[str, Any]) -> Dict[str, Any]:
         raise ToolError("'text' argument is required.")
     text = str(text)
 
+    target_window = args.get("targetWindow")
+    if target_window:
+        current_title = _get_active_window_title()
+        if target_window.lower() not in current_title.lower():
+            raise ToolError(f"Active window mismatch: expected '{target_window}', but active window is '{current_title}'.")
+
     try:
         import pyperclip
     except ImportError:
@@ -368,7 +374,8 @@ def inject_text(args: Dict[str, Any]) -> Dict[str, Any]:
         _send_vk(ord("V"), down=True, up=True)
         time.sleep(0.01)
         _send_vk(VK_MAP["ctrl"], down=False, up=True)
-        time.sleep(0.05)
+        # Allow Electron/Chromium/VS Code enough time to read clipboard before restoring
+        time.sleep(0.20)
     finally:
         if saved is not None:
             try:

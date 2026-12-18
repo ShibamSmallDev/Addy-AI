@@ -23,10 +23,11 @@ const BROWSER_NAVIGATE_TOOLS = new Set([
   'desktopBrowserOpen','desktopBrowserNavigate','desktopBrowserOpenTab','desktopBrowserCloseTab','desktopBrowserSearch',
   'desktopBrowserGoBack','desktopBrowserGoForward','desktopBrowserScroll','desktopBrowserConnectCdp',
   'desktopBrowserGetSemanticTree','desktopBrowserScreenshot','desktopBrowserExtractText',
+  'desktopBrowserClick','desktopBrowserType',
   'browserOpen','browserNavigate','browserSearch','browserClick','browserType','browserScroll','browserGoBack',
   'openWebsite','searchWeb','searchGoogle','searchYouTube','searchGitHub','openApplication','openFolder',
 ]);
-const BROWSER_FORM_TOOLS = new Set(['desktopBrowserFillForm','desktopBrowserType','desktopBrowserClick']);
+const BROWSER_FORM_TOOLS = new Set(['desktopBrowserFillForm']);
 const MESSAGE_TOOLS = new Set(['checkEmails','configureEmail','checkWhatsAppMessages','socialDiscordWebhookSend','socialPostDraft','speakText','showDesktopNotification']);
 const POWER_TOOLS = new Set(['requestPowerAction','executePowerAction','enableAutoStart','disableAutoStart','getAutoStartStatus']);
 

@@ -298,6 +298,9 @@ def _normalize_url(raw: str) -> str:
     url = raw.strip()
     if not url:
         raise ToolError("Empty URL.")
+    lower = url.lower()
+    if lower.startswith(("about:", "chrome:", "edge:", "data:", "javascript:", "file:")):
+        return url
     if "://" not in url:
         url = "https://" + url
     return url
