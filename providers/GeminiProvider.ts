@@ -9,10 +9,19 @@ import {
   isCapacityError,
 } from '../server_paths'
 
-const DEFAULT_MODEL = 'gemini-3.5-flash'
-const FALLBACK_MODELS = ['gemini-3.5-flash', 'gemini-flash-latest', 'gemini-3.6-flash', 'gemini-flash-lite-latest', 'gemini-3.5-flash-lite']
+const DEFAULT_MODEL = 'gemini-2.5-flash'
+const FALLBACK_MODELS = ['gemini-2.5-flash', 'gemini-flash-latest', 'gemini-2.5-flash-lite', 'gemini-flash-lite-latest']
 
 export const WORKING_MODELS = FALLBACK_MODELS
+
+/**
+ * Live-only / native-audio models only support bidiGenerateContent (WebSocket)
+ * and reject REST generateContent with 400 INVALID_ARGUMENT.
+ */
+export function isLiveOnlyModel(model: string | undefined | null): boolean {
+  if (!model) return false
+  return /(^|[-_])live($|[-_])|native-audio/i.test(model)
+}
 
 export async function generateContentWithFallback(
   ai: GoogleGenAI,
@@ -41,10 +50,19 @@ export class GeminiProvider implements AIProvider {
   private latencies: number[] = []
 
   constructor(modelName?: string) {
-    this.modelName = modelName || DEFAULT_MODEL
+    if (modelName && isLiveOnlyModel(modelName)) {
+      console.warn(`[GeminiProvider] Ignoring Live-only model "${modelName}" for REST generateContent; using ${DEFAULT_MODEL}`)
+      this.modelName = DEFAULT_MODEL
+    } else {
+      this.modelName = modelName || DEFAULT_MODEL
+    }
   }
 
   setModel(modelName: string) {
+    if (isLiveOnlyModel(modelName)) {
+      console.warn(`[GeminiProvider] Refusing Live-only model "${modelName}" for REST generateContent; keeping ${this.modelName}`)
+      return
+    }
     this.modelName = modelName
   }
 
@@ -101,8 +119,9 @@ export class GeminiProvider implements AIProvider {
     for (const apiKey of this.getApiKeys()) {
       const ai = new GoogleGenAI({ apiKey })
       try {
+        const restModel = isLiveOnlyModel(this.modelName) ? DEFAULT_MODEL : this.modelName
         const result = await ai.models.generateContent({
-          model: this.modelName,
+          model: restModel,
           contents,
           config: {
             systemInstruction: systemPrompt,

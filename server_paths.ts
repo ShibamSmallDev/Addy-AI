@@ -123,7 +123,7 @@ export function isKeyError(e: unknown): boolean {
   const m = String((e as any)?.message ?? e ?? "").toLowerCase();
   if (isCapacityError(e)) return false;
   return (
-    /api key not valid|invalid api key|api_key_invalid|permission denied|unauthenticated|unauthorized|too many requests|quota|resource_exhausted|rate limit|invalid_grant|invalid authentication|token expired|access denied|forbidden|400|401|403|429/.test(
+    /api key not valid|invalid api key|api_key_invalid|permission denied|unauthenticated|unauthorized|too many requests|quota|resource_exhausted|rate limit|invalid_grant|invalid authentication|token expired|access denied|forbidden|401|403|429/.test(
       m
     )
   );

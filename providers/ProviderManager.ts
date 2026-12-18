@@ -1,5 +1,5 @@
 import { type AIProvider, type ChatOptions, type HealthCheckResult, type ProviderStats, type ProviderName } from './AIProvider'
-import { GeminiProvider } from './GeminiProvider'
+import { GeminiProvider, isLiveOnlyModel } from './GeminiProvider'
 import { getSetting, setSetting } from '../database'
 import { isCapacityError } from '../server_paths'
 
@@ -36,7 +36,11 @@ export class ProviderManager {
     for (const [name, provider] of this.providers) {
       try {
         const model = getSetting(MODEL_SETTING_PREFIX + name) as string | null
-        if (model) provider.setModel?.(model)
+        if (model && !(name === 'gemini' && isLiveOnlyModel(model))) {
+          provider.setModel?.(model)
+        } else if (model) {
+          console.warn('[ProviderManager] Ignoring saved Live-only model for REST provider: ' + model)
+        }
       } catch {}
     }
   }
@@ -45,6 +49,10 @@ export class ProviderManager {
   setProviderModel(name: ProviderName, model: string): boolean {
     const provider = this.providers.get(name)
     if (!provider || !model) return false
+    if (name === 'gemini' && isLiveOnlyModel(model)) {
+      console.warn('[ProviderManager] Refusing to assign Live-only model to REST Gemini provider: ' + model)
+      return false
+    }
     provider.setModel?.(model)
     try { setSetting(MODEL_SETTING_PREFIX + name, model) } catch {}
     console.log('[ProviderManager] Model for ' + name + ': ' + model)
@@ -99,7 +107,7 @@ export class ProviderManager {
     console.log('[ProviderManager] Execution: ' + this.executionProvider + ', Model: ' + mdlLabel)
 
     // Try model-level fallback within Gemini
-    const modelChain = [originalModel, ...execProv.getFallbackModels()]
+    const modelChain = [originalModel, ...execProv.getFallbackModels()].filter((m) => !(this.executionProvider === 'gemini' && isLiveOnlyModel(m)))
     const lastError: Error[] = []
 
     try {
