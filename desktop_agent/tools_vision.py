@@ -21,14 +21,39 @@ from .registry import register
 
 log = logging.getLogger("Addy.desktop.vision")
 
-# Initialize DPI awareness so all coordinates match Windows logical pixels
+# Initialize Per-Monitor DPI Aware V2 so all coordinates match physical pixels
 try:
-    ctypes.windll.shcore.SetProcessDpiAwareness(2)  # Per-monitor DPI aware
+    if not ctypes.windll.user32.SetProcessDpiAwarenessContext(ctypes.c_void_p(-4)):
+        ctypes.windll.shcore.SetProcessDpiAwareness(2)
 except Exception:
     try:
-        ctypes.windll.user32.SetProcessDPIAware()
+        ctypes.windll.shcore.SetProcessDpiAwareness(2)
+    except Exception:
+        try:
+            ctypes.windll.user32.SetProcessDPIAware()
+        except Exception:
+            pass
+
+
+def _primary_screen_metrics() -> Tuple[int, int, int, int]:
+    """Return (0, 0, width, height) of the primary monitor in physical pixels."""
+    try:
+        user32 = ctypes.windll.user32
+        w = int(user32.GetSystemMetrics(0))
+        h = int(user32.GetSystemMetrics(1))
+        if w > 0 and h > 0:
+            return (0, 0, w, h)
     except Exception:
         pass
+    return (0, 0, 1920, 1080)
+
+
+def _to_normalized_coords(px: int, py: int) -> Tuple[int, int]:
+    """Map physical primary-monitor pixels to unified 0-1000 coordinates."""
+    _, _, pw, ph = _primary_screen_metrics()
+    nx = int(round(max(0.0, min(1000.0, (px / float(max(1, pw - 1))) * 1000.0))))
+    ny = int(round(max(0.0, min(1000.0, (py / float(max(1, ph - 1))) * 1000.0))))
+    return nx, ny
 
 
 def _virtual_screen_metrics() -> Tuple[int, int, int, int]:
@@ -123,7 +148,8 @@ def _capture_screen() -> Optional[Any]:
         import mss
         from PIL import Image
         with mss.mss() as sct:
-            mon = sct.monitors[0]
+            # monitors[1] is the primary monitor (matching Win32 GDI & ImageGrab all_screens=False)
+            mon = sct.monitors[1] if len(sct.monitors) > 1 else sct.monitors[0]
             sct_img = sct.grab(mon)
             return Image.frombytes("RGB", sct_img.size, sct_img.bgra, "raw", "BGRX")
     except Exception:
@@ -297,10 +323,10 @@ def _get_ocr_elements(img) -> List[Dict[str, Any]]:
         return []
 
     boxes = []
-    vx, vy, vw, vh = _virtual_screen_metrics()
+    # _capture_screen() always captures the primary monitor; align OCR scaling to primary bounds
+    vx, vy, vw, vh = _primary_screen_metrics()
     img_w, img_h = img.size
 
-    # Calculate DPI scaling ratio between physical image pixels and logical desktop coordinates
     scale_x = vw / float(img_w) if img_w > 0 else 1.0
     scale_y = vh / float(img_h) if img_h > 0 else 1.0
 
@@ -484,12 +510,16 @@ def _best_match(label: str, candidates: List[Dict[str, Any]]) -> Optional[Tuple[
 
 
 def _found_result(label: str, score: float, best: Dict[str, Any]) -> Dict[str, Any]:
+    nx, ny = _to_normalized_coords(best["cx"], best["cy"])
     return {
-        "result": f"Located '{best['text']}' at screen coordinates ({best['cx']}, {best['cy']}) [{best.get('type', 'Element')}].",
+        "result": f"Located '{best['text']}' at normalized coordinates ({nx}, {ny}) [phys ({best['cx']}, {best['cy']}), {best.get('type', 'Element')}].",
         "found": True,
         "label": best["text"],
-        "x": best["cx"],
-        "y": best["cy"],
+        "x": nx,
+        "y": ny,
+        "pixelX": best["cx"],
+        "pixelY": best["cy"],
+        "coordinateSpace": "normalized",
         "width": best["w"],
         "height": best["h"],
         "bbox": {"x": best["x"], "y": best["y"], "w": best["w"], "h": best["h"]},
@@ -587,11 +617,14 @@ def get_screen_elements(args: Dict[str, Any]) -> Dict[str, Any]:
         key = (c["text"].lower(), c["cx"] // 10, c["cy"] // 10)
         if key not in seen:
             seen.add(key)
+            nx, ny = _to_normalized_coords(c["cx"], c["cy"])
             unique.append({
                 "text": c["text"],
                 "type": c.get("type", "Element"),
-                "x": c["cx"],
-                "y": c["cy"],
+                "x": nx,
+                "y": ny,
+                "pixelX": c["cx"],
+                "pixelY": c["cy"],
                 "w": c["w"],
                 "h": c["h"],
                 "source": c.get("source", "vision"),

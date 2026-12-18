@@ -12,9 +12,33 @@ or:
 
 from __future__ import annotations
 
+import sys
+
+# ───────────────────────────────────────────────────────────────────────────
+# DPI awareness — MUST run at line 1 before ANY third-party or tool imports
+# (FastAPI, pyautogui, PIL.ImageGrab, pywin32), because Win32 GDI/User32
+# lock in the process DPI context on first use. Per-Monitor V2 (-4) ensures
+# physical pixel coordinates match across mixed-DPI Windows 10/11 displays.
+# ───────────────────────────────────────────────────────────────────────────
+if sys.platform == "win32":
+    try:
+        import ctypes
+        # DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2 = (HANDLE)-4
+        if not ctypes.windll.user32.SetProcessDpiAwarenessContext(ctypes.c_void_p(-4)):
+            ctypes.windll.shcore.SetProcessDpiAwareness(2)
+    except Exception:
+        try:
+            import ctypes
+            ctypes.windll.shcore.SetProcessDpiAwareness(2)
+        except Exception:
+            try:
+                import ctypes
+                ctypes.windll.user32.SetProcessDPIAware()
+            except Exception:
+                pass
+
 import logging
 import os
-import sys
 import traceback
 from contextlib import asynccontextmanager
 from typing import Any, Dict, Optional
@@ -26,26 +50,6 @@ from pydantic import BaseModel
 from . import __version__
 from .registry import DESKTOP_TOOL_NAMES, TOOLS, ToolError, load_all
 from .operations import claim_operation, get_operation, instance_id, last_eviction_at, record_result
-
-# ───────────────────────────────────────────────────────────────────────────
-# DPI awareness — must be set BEFORE any tool module is loaded (load_all()),
-# because pyautogui, PIL.ImageGrab, and any pywin32 call into Win32 GDI/User32
-# inherit the process DPI context at first import. Without this, on any display
-# with scaling > 100%, mouse coordinates reported by OCR will be offset from
-# where the cursor actually lands by the scaling factor.
-# ───────────────────────────────────────────────────────────────────────────
-if sys.platform == "win32":
-    try:
-        import ctypes
-        # PROCESS_PER_MONITOR_DPI_AWARE = 2 — correct behaviour on mixed-DPI
-        # multi-monitor setups. Runs first so pyautogui/PIL inherit it.
-        ctypes.windll.shcore.SetProcessDpiAwareness(2)
-    except Exception:
-        try:
-            # Fallback for older Windows (pre-8.1) that lacks shcore.
-            ctypes.windll.user32.SetProcessDPIAware()
-        except Exception:
-            pass
 
 logging.basicConfig(
     level=logging.INFO,

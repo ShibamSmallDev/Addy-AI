@@ -13,9 +13,11 @@ from __future__ import annotations
 import ctypes
 import logging
 import math
+import os
 import random
 import time
-from typing import Any, Dict, List, Tuple
+from pathlib import Path
+from typing import Any, Dict, List, Optional, Tuple
 
 import pyautogui
 pyautogui.FAILSAFE = False
@@ -129,9 +131,103 @@ def _move_smooth(target_x: int, target_y: int, duration: float = 0.25) -> None:
 
 def _to_int(val: Any, default: int = 0) -> int:
     try:
-        return int(val)
+        return int(round(float(val)))
     except (TypeError, ValueError):
         return default
+
+
+def _to_float(val: Any, default: float = 0.0) -> float:
+    try:
+        return float(val)
+    except (TypeError, ValueError):
+        return default
+
+
+def _primary_screen_size() -> Tuple[int, int]:
+    """Return physical (width, height) of the primary monitor."""
+    try:
+        user32 = ctypes.windll.user32
+        w = int(user32.GetSystemMetrics(0))
+        h = int(user32.GetSystemMetrics(1))
+        if w > 0 and h > 0:
+            return (w, h)
+    except Exception:
+        pass
+    try:
+        sz = pyautogui.size()
+        if sz.width > 0 and sz.height > 0:
+            return (int(sz.width), int(sz.height))
+    except Exception:
+        pass
+    return (1920, 1080)
+
+
+def _normalized_to_physical(
+    x: Any,
+    y: Any,
+    coordinate_space: Optional[str] = None,
+) -> Tuple[int, int]:
+    """Convert 0-1000 normalized primary-screen coordinates to physical pixels.
+
+    Pass coordinate_space='pixels' to bypass scaling and use raw physical pixels.
+    """
+    space = (coordinate_space or "normalized").strip().lower()
+    if space in ("pixel", "pixels", "px", "physical"):
+        return _to_int(x), _to_int(y)
+
+    w, h = _primary_screen_size()
+    nx = max(0.0, min(1000.0, _to_float(x)))
+    ny = max(0.0, min(1000.0, _to_float(y)))
+    px = int(round((nx / 1000.0) * max(1, w - 1)))
+    py = int(round((ny / 1000.0) * max(1, h - 1)))
+    return px, py
+
+
+def _physical_to_normalized(px: int, py: int) -> Tuple[int, int]:
+    """Convert physical primary-screen pixels to 0-1000 normalized coordinates."""
+    w, h = _primary_screen_size()
+    nx = int(round(max(0.0, min(1000.0, (px / float(max(1, w - 1))) * 1000.0))))
+    ny = int(round(max(0.0, min(1000.0, (py / float(max(1, h - 1))) * 1000.0))))
+    return nx, ny
+
+
+def _debug_log_click(
+    action: str,
+    raw_x: Any,
+    raw_y: Any,
+    phys_x: int,
+    phys_y: int,
+    coordinate_space: Optional[str] = None,
+) -> None:
+    """When ADDY_DEBUG_CLICKS=1, log exact coordinate mapping and save a crosshair screenshot."""
+    if os.environ.get("ADDY_DEBUG_CLICKS", "").strip() != "1":
+        return
+    w, h = _primary_screen_size()
+    log.info(
+        "[DEBUG_CLICK] %s raw=(%s, %s) space=%s -> phys=(%d, %d) primary=%dx%d",
+        action, raw_x, raw_y, coordinate_space or "normalized", phys_x, phys_y, w, h,
+    )
+    try:
+        from PIL import ImageDraw
+        from .tools_vision import _capture_screen
+
+        img = _capture_screen()
+        if img is None:
+            return
+        draw = ImageDraw.Draw(img)
+        iw, ih = img.size
+        cx = int(round(phys_x * (iw / float(max(1, w)))))
+        cy = int(round(phys_y * (ih / float(max(1, h)))))
+        r = 18
+        draw.ellipse((cx - r, cy - r, cx + r, cy + r), outline=(255, 40, 40), width=3)
+        draw.line((cx - r - 8, cy, cx + r + 8, cy), fill=(255, 40, 40), width=2)
+        draw.line((cx, cy - r - 8, cx, cy + r + 8), fill=(255, 40, 40), width=2)
+        out_dir = Path("logs") / "debug_clicks"
+        out_dir.mkdir(parents=True, exist_ok=True)
+        fname = out_dir / f"{int(time.time() * 1000)}_{action}_{phys_x}_{phys_y}.png"
+        img.save(fname)
+    except Exception as exc:
+        log.debug("[DEBUG_CLICK] Crosshair capture skipped: %s", exc)
 
 
 # --- Hardware mouse event flags (Win32 mouse_event) -------------------------
@@ -161,9 +257,11 @@ def _mouse_event(flags: int, data: int = 0) -> None:
 
 @register("mouseMove")
 def mouse_move(args: Dict[str, Any]) -> Dict[str, Any]:
-    """Move cursor to absolute screen coordinates with high precision."""
-    x = _to_int(args.get("x"))
-    y = _to_int(args.get("y"))
+    """Move cursor to 0-1000 normalized screen coordinates (or raw pixels if coordinateSpace='pixels')."""
+    raw_x = args.get("x", 0)
+    raw_y = args.get("y", 0)
+    space = args.get("coordinateSpace")
+    x, y = _normalized_to_physical(raw_x, raw_y, space)
     smooth = bool(args.get("smooth", False))
     duration = float(args.get("duration", 0.25))
 
@@ -172,8 +270,9 @@ def mouse_move(args: Dict[str, Any]) -> Dict[str, Any]:
     else:
         _set_cursor_position(x, y)
 
-    log.info("mouseMove -> (%d, %d)", x, y)
-    return {"result": f"Moved cursor to ({x}, {y})"}
+    _debug_log_click("mouseMove", raw_x, raw_y, x, y, space)
+    log.info("mouseMove -> norm(%s, %s) phys(%d, %d)", raw_x, raw_y, x, y)
+    return {"result": f"Moved cursor to ({x}, {y})", "pixelX": x, "pixelY": y}
 
 
 @register("mouseMoveRelative")
@@ -190,21 +289,33 @@ def mouse_move_relative(args: Dict[str, Any]) -> Dict[str, Any]:
 
 @register("mouseGetPosition")
 def mouse_get_position(args: Dict[str, Any]) -> Dict[str, Any]:
-    """Return current cursor coordinates."""
-    x, y = _get_cursor_pos()
-    return {"result": {"x": x, "y": y}}
+    """Return current cursor coordinates in 0-1000 normalized space plus physical pixels."""
+    px, py = _get_cursor_pos()
+    nx, ny = _physical_to_normalized(px, py)
+    w, h = _primary_screen_size()
+    return {
+        "result": {
+            "x": nx,
+            "y": ny,
+            "pixelX": px,
+            "pixelY": py,
+            "screenWidth": w,
+            "screenHeight": h,
+        }
+    }
 
 
 @register("mouseClick")
 def mouse_click(args: Dict[str, Any]) -> Dict[str, Any]:
-    """Click at current or specified position with hardware Win32 & PyAutoGUI drivers."""
+    """Click at current or specified 0-1000 normalized position with hardware Win32 & PyAutoGUI drivers."""
     x = args.get("x")
     y = args.get("y")
+    space = args.get("coordinateSpace")
     btn = _normalize_button(args.get("button", "left"))
     smooth = bool(args.get("smooth", False))
 
     if x is not None and y is not None:
-        target_x, target_y = _to_int(x), _to_int(y)
+        target_x, target_y = _normalized_to_physical(x, y, space)
         if smooth:
             _move_smooth(target_x, target_y, duration=0.15)
         else:
@@ -214,6 +325,8 @@ def mouse_click(args: Dict[str, Any]) -> Dict[str, Any]:
     else:
         cur_x, cur_y = _get_cursor_pos()
 
+    _debug_log_click(f"mouseClick_{btn}", x, y, cur_x, cur_y, space)
+
     try:
         down_flag, up_flag = BUTTON_FLAGS[btn]
         _mouse_event(down_flag)
@@ -222,8 +335,8 @@ def mouse_click(args: Dict[str, Any]) -> Dict[str, Any]:
     except Exception:
         pyautogui.click(x=cur_x, y=cur_y, button=btn, _pause=False)
 
-    log.info("mouseClick %s at (%d, %d)", btn, cur_x, cur_y)
-    return {"result": f"{btn.capitalize()} click executed at ({cur_x}, {cur_y})"}
+    log.info("mouseClick %s at norm(%s, %s) phys(%d, %d)", btn, x, y, cur_x, cur_y)
+    return {"result": f"{btn.capitalize()} click executed at ({cur_x}, {cur_y})", "pixelX": cur_x, "pixelY": cur_y}
 
 
 @register("mouseRightClick")
@@ -268,7 +381,8 @@ def mouse_scroll(args: Dict[str, Any]) -> Dict[str, Any]:
     y = args.get("y")
 
     if x is not None and y is not None:
-        _set_cursor_position(_to_int(x), _to_int(y))
+        px, py = _normalized_to_physical(x, y, args.get("coordinateSpace"))
+        _set_cursor_position(px, py)
         time.sleep(0.02)
 
     # Windows wheel convention: positive = up, negative = down.
@@ -280,14 +394,19 @@ def mouse_scroll(args: Dict[str, Any]) -> Dict[str, Any]:
 @register("mouseDrag")
 def mouse_drag(args: Dict[str, Any]) -> Dict[str, Any]:
     """Drag from current position or (startX, startY) to (endX, endY)."""
+    space = args.get("coordinateSpace")
     start_x = args.get("startX")
     start_y = args.get("startY")
-    end_x = _to_int(args.get("endX", args.get("x", 0)))
-    end_y = _to_int(args.get("endY", args.get("y", 0)))
+    end_x, end_y = _normalized_to_physical(
+        args.get("endX", args.get("x", 0)),
+        args.get("endY", args.get("y", 0)),
+        space,
+    )
     duration = float(args.get("duration", 0.3))
 
     if start_x is not None and start_y is not None:
-        _set_cursor_position(_to_int(start_x), _to_int(start_y))
+        sx, sy = _normalized_to_physical(start_x, start_y, space)
+        _set_cursor_position(sx, sy)
         time.sleep(0.05)
 
     _mouse_event(MOUSEEVENTF_LEFTDOWN)
