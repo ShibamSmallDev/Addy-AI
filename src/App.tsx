@@ -142,8 +142,8 @@ export default function App() {
 
       ctx.drawImage(video, 0, 0, width, height);
 
-      // Highly compressed JPEG standard is optimized and preserves details perfectly
-      const dataUrl = canvas.toDataURL("image/jpeg", 0.55);
+      // Higher JPEG quality (0.75) at 1 FPS keeps small UI icons and text crisp
+      const dataUrl = canvas.toDataURL("image/jpeg", 0.75);
       const base64 = dataUrl.split(",")[1];
 
       if (sessionRef.current) {
@@ -166,7 +166,12 @@ export default function App() {
         stream = await (window as any).Addy.getScreenStream();
       } else {
         stream = await navigator.mediaDevices.getDisplayMedia({
-          video: { width: { ideal: 1280 }, height: { ideal: 720 }, frameRate: { ideal: 5 } },
+          video: {
+            width: { ideal: 1280 },
+            height: { ideal: 720 },
+            frameRate: { ideal: 5 },
+            displaySurface: "monitor",
+          } as MediaTrackConstraints,
           audio: false,
         });
       }
@@ -188,15 +193,13 @@ export default function App() {
         stopScreenSharing();
       };
 
-      // Capture every 500ms (2 fps). Gemini Live treats video as periodic
-      // context rather than a smooth stream, so a higher rate only costs
-      // bandwidth/tokens without improving its understanding.
+      // Capture every 1000ms (1 fps) at higher JPEG quality so small UI targets stay legible.
       if (screenIntervalRef.current) {
         clearInterval(screenIntervalRef.current);
       }
       screenIntervalRef.current = setInterval(() => {
         captureFrameAndSend();
-      }, 500);
+      }, 1000);
 
       // Measure the real achieved frame rate once per second.
       if (screenFpsTimerRef.current) {

@@ -193,6 +193,9 @@ function createMainWindow() {
     },
   });
 
+  // Exclude Addy's own window from screen capture to prevent the PIP infinity mirror
+  mainWindow.setContentProtection(true);
+
   Menu.setApplicationMenu(null);
 
   // Open external links (http/https to non-local hosts) in the real browser
