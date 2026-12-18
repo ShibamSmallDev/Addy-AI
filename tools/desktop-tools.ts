@@ -524,17 +524,17 @@ export const DESKTOP_FUNCTION_DECLARATIONS = [
   {
     name: "typeText",
     description: "Type text into the focused field using hardware Unicode keystrokes.",
-    parameters: { type: Type.OBJECT, properties: { text: { type: Type.STRING, description: "The text to type." }, speed: { type: Type.NUMBER, description: "Delay between keystrokes in seconds (0-0.5)." } }, required: ["text"] }
+    parameters: { type: Type.OBJECT, properties: { text: { type: Type.STRING, description: "The text to type." }, speed: { type: Type.NUMBER, description: "Delay between keystrokes in seconds (0-0.5)." }, targetWindow: { type: Type.STRING, description: "Optional substring of expected active window title to prevent typing into the wrong window." } }, required: ["text"] }
   },
   {
     name: "injectText",
     description: "Inject text into the focused field using clipboard paste (instant for long text).",
-    parameters: { type: Type.OBJECT, properties: { text: { type: Type.STRING, description: "The text to inject." } }, required: ["text"] }
+    parameters: { type: Type.OBJECT, properties: { text: { type: Type.STRING, description: "The text to inject." }, targetWindow: { type: Type.STRING, description: "Optional substring of expected active window title to prevent pasting into the wrong window." } }, required: ["text"] }
   },
   {
     name: "injectTextAndSubmit",
     description: "Inject text into the focused field and immediately press Enter.",
-    parameters: { type: Type.OBJECT, properties: { text: { type: Type.STRING, description: "The text to inject and submit." } }, required: ["text"] }
+    parameters: { type: Type.OBJECT, properties: { text: { type: Type.STRING, description: "The text to inject and submit." }, targetWindow: { type: Type.STRING, description: "Optional substring of expected active window title to prevent submitting in the wrong window." } }, required: ["text"] }
   },
   {
     name: "pressKey",
@@ -554,33 +554,33 @@ export const DESKTOP_FUNCTION_DECLARATIONS = [
   // ======== HARDWARE MOUSE AUTOMATION ========
   {
     name: "mouseMove",
-    description: "Move mouse cursor to absolute physical screen coordinates (x, y).",
-    parameters: { type: Type.OBJECT, properties: { x: { type: Type.NUMBER }, y: { type: Type.NUMBER } }, required: ["x", "y"] }
+    description: "Move mouse cursor to normalized screen coordinates (x, y) in the 0-1000 range (0=left/top edge, 1000=right/bottom edge of the primary monitor).",
+    parameters: { type: Type.OBJECT, properties: { x: { type: Type.NUMBER, description: "Normalized horizontal coordinate (0-1000)." }, y: { type: Type.NUMBER, description: "Normalized vertical coordinate (0-1000)." } }, required: ["x", "y"] }
   },
   {
     name: "mouseClick",
-    description: "Click the mouse at specified coordinates or current position.",
-    parameters: { type: Type.OBJECT, properties: { x: { type: Type.NUMBER }, y: { type: Type.NUMBER }, button: { type: Type.STRING, description: "left, right, or middle." } } }
+    description: "Click the mouse at normalized 0-1000 screen coordinates (0=left/top, 1000=right/bottom) or current position.",
+    parameters: { type: Type.OBJECT, properties: { x: { type: Type.NUMBER, description: "Normalized horizontal coordinate (0-1000)." }, y: { type: Type.NUMBER, description: "Normalized vertical coordinate (0-1000)." }, button: { type: Type.STRING, description: "left, right, or middle." } } }
   },
   {
     name: "mouseDoubleClick",
-    description: "Double-click at specified coordinates.",
-    parameters: { type: Type.OBJECT, properties: { x: { type: Type.NUMBER }, y: { type: Type.NUMBER } } }
+    description: "Double-click at normalized 0-1000 screen coordinates (0=left/top, 1000=right/bottom).",
+    parameters: { type: Type.OBJECT, properties: { x: { type: Type.NUMBER, description: "Normalized horizontal coordinate (0-1000)." }, y: { type: Type.NUMBER, description: "Normalized vertical coordinate (0-1000)." } } }
   },
   {
     name: "mouseRightClick",
-    description: "Right-click at specified coordinates.",
-    parameters: { type: Type.OBJECT, properties: { x: { type: Type.NUMBER }, y: { type: Type.NUMBER } } }
+    description: "Right-click at normalized 0-1000 screen coordinates (0=left/top, 1000=right/bottom).",
+    parameters: { type: Type.OBJECT, properties: { x: { type: Type.NUMBER, description: "Normalized horizontal coordinate (0-1000)." }, y: { type: Type.NUMBER, description: "Normalized vertical coordinate (0-1000)." } } }
   },
   {
     name: "mouseScroll",
-    description: "Scroll the mouse wheel. Positive clicks scroll up, negative scroll down.",
-    parameters: { type: Type.OBJECT, properties: { clicks: { type: Type.NUMBER }, x: { type: Type.NUMBER }, y: { type: Type.NUMBER } }, required: ["clicks"] }
+    description: "Scroll the mouse wheel. Positive clicks scroll up, negative scroll down. Optional (x, y) are normalized 0-1000 coordinates.",
+    parameters: { type: Type.OBJECT, properties: { clicks: { type: Type.NUMBER }, x: { type: Type.NUMBER, description: "Optional normalized horizontal coordinate (0-1000)." }, y: { type: Type.NUMBER, description: "Optional normalized vertical coordinate (0-1000)." } }, required: ["clicks"] }
   },
   {
     name: "mouseDrag",
-    description: "Drag the mouse from start coordinates to end coordinates.",
-    parameters: { type: Type.OBJECT, properties: { startX: { type: Type.NUMBER }, startY: { type: Type.NUMBER }, endX: { type: Type.NUMBER }, endY: { type: Type.NUMBER }, duration: { type: Type.NUMBER } }, required: ["endX", "endY"] }
+    description: "Drag the mouse from start to end using normalized 0-1000 screen coordinates (0=left/top, 1000=right/bottom).",
+    parameters: { type: Type.OBJECT, properties: { startX: { type: Type.NUMBER, description: "Start normalized X (0-1000)." }, startY: { type: Type.NUMBER, description: "Start normalized Y (0-1000)." }, endX: { type: Type.NUMBER, description: "End normalized X (0-1000)." }, endY: { type: Type.NUMBER, description: "End normalized Y (0-1000)." }, duration: { type: Type.NUMBER } }, required: ["endX", "endY"] }
   },
   // ======== NATIVE OCR FALLBACK FOR DESKTOP APPS ONLY ========
   {
