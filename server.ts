@@ -1526,9 +1526,10 @@ async function startServer() {
       "     4. 'desktopBrowserExtractText()' to read articles, documentation, or threads without messy HTML.\n" +
       "     5. 'desktopBrowserScreenshot()' to inspect webpage visual layout.\n" +
       "     6. 'socialYouTubeGetTranscript(url)' or 'youtubeTranscript(url)' to instantly fetch video subtitles and transcripts.\n" +
-      "2. MOUSE & HARDWARE DRIVER CONTROLS:\n" +
+      "2. MOUSE & HARDWARE DRIVER CONTROLS (0-1000 NORMALIZED COORDINATES):\n" +
       "   - You have full hardware Win32 mouse driver tools: 'mouseMove', 'mouseMoveRelative', 'mouseGetPosition', 'mouseClick', 'mouseRightClick', 'mouseDoubleClick', 'mouseDown', 'mouseUp', 'mouseScroll', 'mouseDrag'.\n" +
-      "   - Use these to click buttons, drag windows, or scroll anywhere on the desktop.\n" +
+      "   - COORDINATE CONTRACT: ALL mouse (x, y) coordinates MUST be normalized in the 0-1000 range relative to the primary screen (x=0 left edge, x=1000 right edge; y=0 top edge, y=1000 bottom edge; center is 500, 500). Never pass raw pixel values like 1920 or 1280.\n" +
+      "   - BROWSER SPLIT-BRAIN RULE: 'openWebsite' opens pages in the user's real default Edge browser, while 'desktopBrowser*' controls a SEPARATE Playwright browser session. Never call 'desktopBrowserGetSemanticTree' expecting to inspect a page opened via 'openWebsite' or already open in the user's real Edge window — either open/automate inside 'desktopBrowser*' OR use OS mouse/keyboard tools (with 0-1000 coordinates, Ctrl+T, etc.) on the user's visible Edge window.\n" +
       "3. KEYBOARD AUTOMATION & TEXT INJECTION:\n" +
       "   - You can type into any focused application using 'typeText' (keystrokes) or 'injectText' (fast clipboard paste).\n" +
       "   - Use 'pressKey' for single keys (Enter, Esc, Tab, arrows), 'pressKeyCombination' for hotkeys (Ctrl+S, Alt+Tab), 'keyboardMacro' for sequences.\n" +
